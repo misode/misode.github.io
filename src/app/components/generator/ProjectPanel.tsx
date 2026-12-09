@@ -7,6 +7,7 @@ import { useModal } from '../../contexts/Modal.jsx'
 import { useSpyglass } from '../../contexts/Spyglass.jsx'
 import { useFocus } from '../../hooks/useFocus.js'
 import { cleanUrl, writeZip } from '../../Utils.js'
+import { readdirRecursive } from '../../services/FileSystem.js'
 import { Btn } from '../Btn.js'
 import { BtnMenu } from '../BtnMenu.js'
 import { Octicon } from '../Octicon.jsx'
@@ -31,18 +32,13 @@ export function ProjectPanel() {
 		if (!projectRoot) {
 			return
 		}
-		client.fs.readdir(projectRoot).then(entries => {
-			setEntries(entries.flatMap(e => {
-				return e.isFile() ? [e.name.slice(projectRoot.length)] : []
-			}))
-		})
+		readdirRecursive(client.fs, projectRoot).then(setEntries)
 	}, [projectRoot])
 	useEffect(() => {
 		if (!service || !projectRoot) {
 			return
 		}
-		service.watchTree(projectRoot, setEntries)
-		return () => service.unwatchTree(projectRoot, setEntries)
+		return service.watchTree(projectRoot, setEntries)
 	}, [service, projectRoot])
 
 	const download = useRef<HTMLAnchorElement>(null)

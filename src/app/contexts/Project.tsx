@@ -5,6 +5,7 @@ import { useCallback, useContext, useState } from 'preact/hooks'
 import type { ProjectData } from '../components/previews/Deepslate.js'
 import config from '../Config.js'
 import { useAsync } from '../hooks/useAsync.js'
+import { readdirRecursive } from '../services/FileSystem.js'
 import type { VersionId } from '../services/index.js'
 import { DEFAULT_VERSION } from '../services/index.js'
 import { DRAFTS_URI, PROJECTS_URI, SpyglassClient } from '../services/Spyglass.js'
@@ -135,8 +136,8 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 		const project = projects.find(p => p.name === name)
 		if (project) {
 			const projectRoot = getProjectRoot(project)
-			const entries = await SpyglassClient.FS.readdir(projectRoot)
-			await Promise.all(entries.map(async e => SpyglassClient.FS.unlink(e.name)))
+			const entries = await readdirRecursive(SpyglassClient.FS, projectRoot)
+			await Promise.all(entries.map(async path => SpyglassClient.FS.unlink(`${projectRoot}${path}`)))
 		}
 		changeProjects(projects.filter(p => p.name !== name))
 		setOpenProject(DRAFT_PROJECT.name)
@@ -181,14 +182,15 @@ export async function getWorldgenProjectData(project: ProjectMeta | undefined): 
 	const projectRoot = getProjectRoot(project)
 	const categories = ['worldgen/noise_settings', 'worldgen/noise', 'worldgen/density_function']
 	const result: ProjectData = Object.fromEntries(categories.map(c => [c, {}]))
-	const entries = await SpyglassClient.FS.readdir(projectRoot)
-	for (const entry of entries) {
+	const paths = await readdirRecursive(SpyglassClient.FS, projectRoot)
+	for (const path of paths) {
+		const uri = `${projectRoot}${path}`
 		for (const category of categories) {
-			if (entry.name.includes(category)) {
+			if (uri.includes(category)) {
 				const pattern = RegExp(`data/([a-z0-9_.-]+)/${category}/([a-z0-9_./-]+).json$`)
-				const match = entry.name.match(pattern)
+				const match = uri.match(pattern)
 				if (match) {
-					const data = await SpyglassClient.FS.readFile(entry.name)
+					const data = await SpyglassClient.FS.readFile(uri)
 					const text = new TextDecoder().decode(data)
 					result[category][`${match[1]}:${match[2]}`] = safeJsonParse(text)
 				}

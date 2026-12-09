@@ -2,6 +2,7 @@ import { clampedMap } from 'deepslate'
 import type { mat3 } from 'gl-matrix'
 import { useCallback, useRef, useState } from 'preact/hooks'
 import { getWorldgenProjectData, useLocale, useProject, useVersion } from '../../contexts/index.js'
+import { useProjectFileRevision } from '../../contexts/Spyglass.jsx'
 import { useAsync } from '../../hooks/index.js'
 import { checkVersion, fetchRegistries } from '../../services/index.js'
 import { Store } from '../../Store.js'
@@ -19,6 +20,7 @@ export const NoiseSettingsPreview = ({ docAndNode, shown }: PreviewProps) => {
 	const { locale } = useLocale()
 	const { version } = useVersion()
 	const { project } = useProject()
+	const projectFileRevision = useProjectFileRevision()
 	const [seed, setSeed] = useState(randomSeed())
 	const [biome, setBiome] = useState('minecraft:plains')
 	const [layer, setLayer] = useState('terrain')
@@ -37,7 +39,7 @@ export const NoiseSettingsPreview = ({ docAndNode, shown }: PreviewProps) => {
 		const chunkGenerator = deepslate.initChunkGenerator(seed, data, biome)
 		const finalDensity = checkVersion(version, '1.18.2') ? deepslate.initDensitySampler(seed, data?.noise_router?.final_density) : undefined
 		return { chunkGenerator, finalDensity }
-	}, [deepslate, version, text, seed, project, biome])
+	}, [deepslate, version, text, seed, project, biome, projectFileRevision])
 	const { chunkGenerator, finalDensity } = value ?? {}
 
 	const imageData = useRef<ImageData>()

@@ -4,9 +4,9 @@ import type { JsonPairNode } from '@spyglassmc/json'
 import * as json from '@spyglassmc/json'
 import { JsonArrayNode, JsonBooleanNode, JsonNode, JsonNumberNode, JsonObjectNode, JsonStringNode } from '@spyglassmc/json'
 import { localeQuote } from '@spyglassmc/locales'
-import type { ListType, LiteralType, McdocType, NumericType, PrimitiveArrayType, StringType, TupleType, UnionType } from '@spyglassmc/mcdoc'
+import type { EnumType, ListType, LiteralType, LongType, McdocType, NumericType, PrimitiveArrayType, StringType, TupleType, UnionType } from '@spyglassmc/mcdoc'
 import { handleAttributes } from '@spyglassmc/mcdoc/lib/runtime/attribute/index.js'
-import type { SimplifiedEnum, SimplifiedMcdocType, SimplifiedMcdocTypeNoUnion, SimplifiedStructType, SimplifiedStructTypePairField } from '@spyglassmc/mcdoc/lib/runtime/checker/index.js'
+import type { SimplifiedMcdocType, SimplifiedMcdocTypeNoUnion, SimplifiedStructType, SimplifiedStructTypePairField } from '@spyglassmc/mcdoc/lib/runtime/checker/index.js'
 import { getValues } from '@spyglassmc/mcdoc/lib/runtime/completer/index.js'
 import { Identifier as Identifier1204, ItemStack as ItemStack1204 } from 'deepslate-1.20.4/core'
 import { Identifier, ItemStack } from 'deepslate/core'
@@ -250,20 +250,21 @@ function ItemIdPreview({ id }: { id: string }) {
 	</label>}</>
 }
 
-function EnumHead({ type, optional, excludeStrings, node, ctx }: Props<SimplifiedEnum>) {
+function EnumHead({ type, optional, excludeStrings, node, ctx }: Props<EnumType>) {
 	const { locale } = useLocale()
 
-	const value = JsonStringNode.is(node) ? node.value : (node && JsonNumberNode.is(node)) ? Number(node.value.value) : undefined
+	const value = JsonStringNode.is(node) ? node.value : (node && JsonNumberNode.is(node)) ? node.value.value : undefined
+	const enumKind = type.enumKind ?? 'string'
 
 	const onChangeValue = useCallback((newValue: string) => {
-		if (value === newValue) {
+		if (value?.toString() === newValue) {
 			return
 		}
 		ctx.makeEdit((range) => {
 			if (newValue === SPECIAL_UNSET) {
 				return undefined
 			}
-			if (type.enumKind === 'string') {
+			if (enumKind === 'string') {
 				return {
 					type: 'json:string',
 					range,
@@ -272,11 +273,9 @@ function EnumHead({ type, optional, excludeStrings, node, ctx }: Props<Simplifie
 					valueMap: [{ inner: core.Range.create(0), outer: core.Range.create(range.start) }],
 				}
 			}
-			const number: core.FloatNode = {
-				type: 'float',
-				range,
-				value: parseFloat(newValue),
-			}
+			const number: core.FloatNode | core.LongNode = enumKind === 'float' || enumKind === 'double'
+				? { type: 'float', range, value: parseFloat(newValue) }
+				: { type: 'long', range, value: BigInt(newValue) }
 			const result: JsonNumberNode = {
 				type: 'json:number',
 				range,
@@ -286,7 +285,7 @@ function EnumHead({ type, optional, excludeStrings, node, ctx }: Props<Simplifie
 			number.parent = result
 			return result
 		})
-	}, [type.enumKind, value, ctx])
+	}, [enumKind, value, ctx])
 
 	const color = type.attributes?.find(a => a.name === 'color')?.value
 	const colorKind = color?.kind === 'literal' && color.value.kind === 'string' ? color.value.value : undefined
@@ -294,11 +293,11 @@ function EnumHead({ type, optional, excludeStrings, node, ctx }: Props<Simplifie
 	const inputColor = nodeColor ? core.ColorPresentation.fromColorFormat(ColorFormat.HexRGB, nodeColor, core.Range.create(0)).text : undefined
 
 	return <>
-		<select value={value === undefined ? SPECIAL_UNSET : value} onInput={(e) => onChangeValue((e.target as HTMLSelectElement).value)}>
+		<select value={value === undefined ? SPECIAL_UNSET : value.toString()} onInput={(e) => onChangeValue((e.target as HTMLSelectElement).value)}>
 			{(value === undefined || optional) && <option value={SPECIAL_UNSET}>{locale('unset')}</option>}
-			{(value !== undefined && !type.values.map(v => v.value).includes(value)) && <option value={value}>{value}</option>}
+			{(value !== undefined && !type.values.some(v => v.value.toString() === value.toString())) && <option value={value.toString()}>{value.toString()}</option>}
 			{type.values.filter(v => !excludeStrings?.includes(v.value.toString())).map(value =>
-				<option value={value.value}>{formatIdentifier(value.identifier, value.attributes)}</option>
+				<option value={value.value.toString()}>{formatIdentifier(value.identifier, value.attributes)}</option>
 			)}
 		</select>
 		{colorKind === 'named' && nodeColor && <>
@@ -307,7 +306,7 @@ function EnumHead({ type, optional, excludeStrings, node, ctx }: Props<Simplifie
 	</>
 }
 
-function NumericHead({ type, node, ctx }: Props<NumericType>) {
+function NumericHead({ type, node, ctx }: Props<NumericType | LongType>) {
 	const { locale } = useLocale()
 
 	const nodeValue = node && JsonNumberNode.is(node) ? Number(node.value.value) : undefined

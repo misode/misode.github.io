@@ -3,6 +3,7 @@ import { clampedMap, VoxelRenderer } from 'deepslate/render'
 import type { mat3, mat4 } from 'gl-matrix'
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 import { getWorldgenProjectData, useLocale, useProject, useVersion } from '../../contexts/index.js'
+import { useProjectFileRevision } from '../../contexts/Spyglass.jsx'
 import { useAsync } from '../../hooks/useAsync.js'
 import { useLocalStorage } from '../../hooks/useLocalStorage.js'
 import { Store } from '../../Store.js'
@@ -23,6 +24,7 @@ export const DensityFunctionPreview = ({ docAndNode, shown }: PreviewProps) => {
 	const { locale } = useLocale()
 	const { project } = useProject()
 	const { version } = useVersion()
+	const projectFileRevision = useProjectFileRevision()
 	const [mode, setMode] = useLocalStorage('misode_density_function_mode', 'side')
 	const voxelMode = mode === '3d'
 	const topDown = mode === 'top'
@@ -41,7 +43,7 @@ export const DensityFunctionPreview = ({ docAndNode, shown }: PreviewProps) => {
 		const projectData = await getWorldgenProjectData(project)
 		deepslate.loadProjectData(projectData)
 		return deepslate.initDensitySampler(seed, safeJsonParse(text) ?? {})
-	}, [deepslate, project, seed, text])
+	}, [deepslate, project, seed, text, projectFileRevision])
 
 	// === 2D ===
 	const imageData = useRef<ImageData>()

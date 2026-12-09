@@ -37,6 +37,7 @@ export function SourcePanel({ docAndNode, doCopy, doDownload, doImport, copySucc
 	const retransform = useRef<Function>(() => {})
 	const onImport = useRef<() => Promise<void>>(async () => {})
 	const outputRef = useRef<string>()
+	const outputSource = useRef<{ doc: DocAndNode['doc'], version: number }>()
 
 	const textarea = useRef<HTMLTextAreaElement>(null)
 	const editor = useRef<Editor>()
@@ -50,7 +51,8 @@ export function SourcePanel({ docAndNode, doCopy, doDownload, doImport, copySucc
 		return stringifySource(text, format, indent)
 	}, [indent, format])
 
-	const text = useDocAndNode(docAndNode)?.doc.getText()
+	const wrapped = useDocAndNode(docAndNode)
+	const text = wrapped && wrapped.doc === docAndNode?.doc ? wrapped.doc.getText() : undefined
 	
 	useEffect(() => {
 		retransform.current = () => {
@@ -61,6 +63,9 @@ export function SourcePanel({ docAndNode, doCopy, doDownload, doImport, copySucc
 				const output = getSerializedOutput(text)
 				outputRef.current = output
 				editor.current.setValue(output)
+				if (docAndNode) {
+					outputSource.current = { doc: docAndNode.doc, version: docAndNode.doc.version }
+				}
 			} catch (e) {
 				if (e instanceof Error) {
 					e.message = `Error getting JSON output: ${e.message}`
@@ -78,6 +83,8 @@ export function SourcePanel({ docAndNode, doCopy, doDownload, doImport, copySucc
 			const value = editor.current.getValue()
 			if (value.length === 0) return
 			if (!service || !docAndNode) return
+			const source = outputSource.current
+			if (!source || source.doc !== docAndNode.doc || source.version !== docAndNode.doc.version) return
 			try {
 				const text = await parseSource(value, format)
 				await service.writeFile(docAndNode.doc.uri, text)

@@ -1,6 +1,7 @@
 import { mat3 } from 'gl-matrix'
 import { useCallback, useRef, useState } from 'preact/hooks'
 import { getWorldgenProjectData, useLocale, useProject, useStore, useVersion } from '../../contexts/index.js'
+import { useProjectFileRevision } from '../../contexts/Spyglass.jsx'
 import { useAsync } from '../../hooks/index.js'
 import type { Color } from '../../Utils.js'
 import { hexToRgb, iterateWorld2D, randomSeed, safeJsonParse, stringToColor } from '../../Utils.js'
@@ -18,6 +19,7 @@ export const BiomeSourcePreview = ({ docAndNode, shown }: PreviewProps) => {
 	const { version } = useVersion()
 	const { project } = useProject()
 	const { biomeColors } = useStore()
+	const projectFileRevision = useProjectFileRevision()
 	const [seed, setSeed] = useState(randomSeed())
 	const [yOffset, setYOffset] = useState(64)
 	const [focused, setFocused] = useState<string[]>([])
@@ -36,7 +38,7 @@ export const BiomeSourcePreview = ({ docAndNode, shown }: PreviewProps) => {
 		const projectData = await getWorldgenProjectData(project)
 		deepslate.loadProjectData(projectData)
 		return deepslate.initBiomeSampler(seed, data?.generator?.settings, data?.generator?.biome_source)
-	}, [deepslate, text, seed, project])
+	}, [deepslate, text, seed, project, projectFileRevision])
 
 	const ctx = useRef<CanvasRenderingContext2D>()
 	const imageData = useRef<ImageData>()

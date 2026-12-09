@@ -1,23 +1,19 @@
 import * as core from '@spyglassmc/core'
 import { BrowserExternals } from '@spyglassmc/core/lib/browser.js'
 import * as je from '@spyglassmc/java-edition'
-import type { McmetaSummary } from '@spyglassmc/java-edition/lib/dependency/index.js'
-import { ReleaseVersion } from '@spyglassmc/java-edition/lib/dependency/index.js'
+import type { ReleaseVersion } from '@spyglassmc/java-edition/lib/dependency/index.js'
 import * as json from '@spyglassmc/json'
-import { localize } from '@spyglassmc/locales'
 import * as mcdoc from '@spyglassmc/mcdoc'
 import * as nbt from '@spyglassmc/nbt'
 import * as zip from '@zip.js/zip.js'
-import sparkmd5 from 'spark-md5'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 import type { ConfigGenerator, ConfigVersion } from '../Config.js'
 import siteConfig from '../Config.js'
 import { computeIfAbsent, genPath } from '../Utils.js'
 import type { VanillaMcdocSymbols, VersionMeta } from './DataFetcher.js'
 import { fetchBlockStates, fetchRegistries, fetchVanillaMcdoc, fetchVersions, getVersionChecksum } from './DataFetcher.js'
-import { IndexedDbFileSystem } from './FileSystem.js'
+import { IndexedDbFileSystem, IndexedDbProjectRootsWatcher, readdirRecursive } from './FileSystem.js'
 import type { VersionId } from './Versions.js'
-import { checkVersion } from './Versions.js'
 
 export const CACHE_URI = 'file:///cache/'
 export const ROOT_URI = 'file:///root/'
@@ -62,29 +58,30 @@ export class SpyglassClient {
 			...BrowserExternals.archive,
 			decompressBall,
 		},
-		crypto: {
-			// Swap the web crypto sha1 for an md5 implementation, which is about twice as fast
-			getSha1: async (data: string | Uint8Array) => {
-				if (typeof data === 'string') {
-					data = new TextEncoder().encode(data)
-				}
-				return sparkmd5.ArrayBuffer.hash(data)
-			},
-		},
 		fs: SpyglassClient.FS,
 	}
 
 	public readonly documents = new Map<string, ClientDocument>()
+
+	public async writeProjectFile(projectRoot: string, uri: string, content: string) {
+		const root = core.fileUtil.ensureEndingSlash(projectRoot)
+		if (!uri.startsWith(root)) {
+			throw new Error(`Cannot write project file outside ${root}: ${uri}`)
+		}
+		await this.fs.writeFile(uri, content)
+	}
 
 	public async createService(version: VersionId) {
 		return SpyglassService.create(version, this)
 	}
 }
 
+type ProjectFileChangeType = 'created' | 'modified' | 'deleted'
+
 export class SpyglassService {
 	private static activeServiceId = 1
-	private readonly fileWatchers = new Map<string, ((docAndNode: core.DocAndNode) => void)[]>()
-	private readonly treeWatchers: { prefix: string, handler: (uris: string[]) => void }[] = []
+	private readonly documentWatchers = new Map<string, ((docAndNode: core.DocAndNode) => void)[]>()
+	private readonly projectFileWatchers = new Set<(uri: string, type: ProjectFileChangeType) => void>()
 
 	private constructor (
 		public readonly version: VersionId,
@@ -93,32 +90,25 @@ export class SpyglassService {
 		private readonly client: SpyglassClient,
 	) {
 		service.project.on('documentUpdated', (e) => {
-			const uriWatchers = this.fileWatchers.get(e.doc.uri) ?? []
+			const uriWatchers = this.documentWatchers.get(e.doc.uri) ?? []
 			for (const handler of uriWatchers) {
 				handler(e)
 			}
 		})
-		let treeWatcherTask = Promise.resolve()
-		let hasPendingTask = false
-		const treeWatcher = () => {
-			hasPendingTask = true
-			// Wait for previous task to finish, then re-run once after 5 ms
-			treeWatcherTask = treeWatcherTask.finally(async () => {
-				if (!hasPendingTask) {
-					return
-				}
-				hasPendingTask = false
-				await new Promise((res) => setTimeout(res, 5))
-				await Promise.all(this.treeWatchers.map(async ({ prefix, handler }) => {
-					const entries = await client.fs.readdir(prefix)
-					handler(entries.flatMap(e => {
-						return e.isFile() ? [e.name.slice(prefix.length)] : []
-					}))
-				}))
-			})
+		service.project.on('fileCreated', ({ uri }) => this.projectFileChanged(uri, 'created'))
+		service.project.on('fileModified', ({ uri }) => this.projectFileChanged(uri, 'modified'))
+		service.project.on('fileDeleted', ({ uri }) => {
+			if (this.client.documents.delete(uri)) {
+				service.project.onDidClose(uri)
+			}
+			this.projectFileChanged(uri, 'deleted')
+		})
+	}
+
+	private projectFileChanged(uri: string, type: ProjectFileChangeType) {
+		for (const handler of this.projectFileWatchers) {
+			handler(uri, type)
 		}
-		service.project.on('fileCreated', treeWatcher)
-		service.project.on('fileDeleted', treeWatcher)
 	}
 
 	public getCheckerContext(doc?: TextDocument, errors?: core.LanguageError[]) {
@@ -188,16 +178,19 @@ export class SpyglassService {
 
 	public async renameFile(oldUri: string, newUri: string) {
 		const content = await this.readFile(oldUri)
-		if (!content) {
+		if (content === undefined) {
 			throw new Error(`Cannot rename nonexistent file ${oldUri}`)
 		}
 		await this.service.project.externals.fs.writeFile(newUri, content)
 		await this.service.project.externals.fs.unlink(oldUri)
 		const d = this.client.documents.get(oldUri)
 		if (d) {
-			const doc = TextDocument.create(newUri, d.doc.languageId, d.doc.version, d.doc.getText())
-			this.client.documents.set(newUri, { ...d, doc })
-			this.client.documents.delete(oldUri)
+			await this.service.project.onDidOpen(newUri, d.doc.languageId, d.doc.version, d.doc.getText())
+			const docAndNode = await this.service.project.ensureClientManagedChecked(newUri)
+			if (!docAndNode) {
+				throw new Error(`Cannot open renamed file ${newUri}`)
+			}
+			this.client.documents.set(newUri, { ...d, doc: docAndNode.doc })
 		}
 	}
 
@@ -266,24 +259,55 @@ export class SpyglassService {
 		return `${UNSAVED_URI}${pack}/draft/${genPath(gen, this.version)}/draft${gen.ext ?? '.json'}`
 	}
 
-	public watchFile(uri: string, handler: (docAndNode: core.DocAndNode) => void) {
-		const uriWatchers = computeIfAbsent(this.fileWatchers, uri, () => [])
+	public watchDocument(uri: string, handler: (docAndNode: core.DocAndNode) => void) {
+		const uriWatchers = computeIfAbsent(this.documentWatchers, uri, () => [])
 		uriWatchers.push(handler)
 	}
 
-	public unwatchFile(uri: string, handler: (docAndNode: core.DocAndNode) => void) {
-		const uriWatchers = computeIfAbsent(this.fileWatchers, uri, () => [])
+	public unwatchDocument(uri: string, handler: (docAndNode: core.DocAndNode) => void) {
+		const uriWatchers = computeIfAbsent(this.documentWatchers, uri, () => [])
 		const index = uriWatchers.findIndex(w => w === handler)
 		uriWatchers.splice(index, 1)
 	}
 
 	public watchTree(prefix: string, handler: (uris: string[]) => void) {
-		this.treeWatchers.push({ prefix, handler })
+		const root = core.fileUtil.ensureEndingSlash(prefix)
+		let active = true
+		let hasPendingTask = false
+		let treeWatcherTask = Promise.resolve()
+		const unwatch = this.watchProjectFiles((uri, type) => {
+			if ((type !== 'created' && type !== 'deleted') || !uri.startsWith(root)) {
+				return
+			}
+			hasPendingTask = true
+			treeWatcherTask = treeWatcherTask.finally(async () => {
+				if (!active || !hasPendingTask) {
+					return
+				}
+				hasPendingTask = false
+				await new Promise(res => setTimeout(res, 5))
+				if (active) {
+					handler(await readdirRecursive(this.client.fs, root))
+				}
+			})
+		})
+		return () => {
+			active = false
+			unwatch()
+		}
 	}
 
-	public unwatchTree(prefix: string, handler: (uris: string[]) => void) {
-		const index = this.treeWatchers.findIndex(w => w.prefix === prefix && w.handler === handler)
-		this.treeWatchers.splice(index, 1)
+	public watchProjectFiles(handler: (uri: string, type: ProjectFileChangeType) => void) {
+		this.projectFileWatchers.add(handler)
+		return () => {
+			this.projectFileWatchers.delete(handler)
+		}
+	}
+
+	public async close() {
+		this.documentWatchers.clear()
+		this.projectFileWatchers.clear()
+		await this.service.project.close()
 	}
 
 	public static async create(versionId: VersionId, client: SpyglassClient) {
@@ -316,52 +340,6 @@ export class SpyglassService {
 							world: {
 								category: 'world',
 							},
-							// Temporary until spyglass core is updated
-							cat_sound_variant : {
-								category: 'cat_sound_variant',
-							},
-							chicken_sound_variant : {
-								category: 'chicken_sound_variant',
-							},
-							context_float_provider : {
-								category: 'context_float_provider',
-							},
-							context_int_provider : {
-								category: 'context_int_provider',
-							},
-							cow_sound_variant : {
-								category: 'cow_sound_variant',
-							},
-							pig_sound_variant : {
-								category: 'pig_sound_variant',
-							},
-							sulfur_cube_archetype : {
-								category: 'sulfur_cube_archetype',
-							},
-							slot_source : {
-								category: 'slot_source',
-							},
-							decorated_pot_pattern : {
-								category: 'decorated_pot_pattern',
-							},
-							block_transformer: {
-								category: 'block_transformer',
-							},
-							block_sound_set: {
-								category: 'block_sound_set',
-							},
-							'worldgen/carver' : {
-								category: 'worldgen/carver',
-							},
-							'worldgen/feature' : {
-								category: 'worldgen/feature',
-							},
-							'worldgen/material_condition' : {
-								category: 'worldgen/material_condition',
-							},
-							'worldgen/material_rule' : {
-								category: 'worldgen/material_rule',
-							},
 							// Partner resources
 							...Object.fromEntries(siteConfig.generators.filter(gen => gen.dependency).map(gen =>
 								[gen.path ?? gen.id, {
@@ -385,7 +363,14 @@ export class SpyglassService {
 				initializers: [mcdoc.initialize, initialize],
 			},
 		})
-		await service.project.ready()
+		await service.project.init()
+		const projectRootsWatcher = new IndexedDbProjectRootsWatcher(client.fs, [PROJECTS_URI, DRAFTS_URI])
+		try {
+			await service.project.ready({ projectRootsWatcher })
+		} catch (e) {
+			await projectRootsWatcher.close()
+			throw e
+		}
 		setTimeout(() => {
 			if (currentServiceId === SpyglassService.activeServiceId) {
 				service.project.cacheService.save()
@@ -401,7 +386,7 @@ async function decompressBall(buffer: Uint8Array, options?: { stripLevel?: numbe
 	const reader = new zip.ZipReader(new zip.BlobReader(new Blob([buffer])))
 	const entries = await reader.getEntries()
 	return await Promise.all(entries.map(async e => {
-		const data = await e.getData?.(new zip.Uint8ArrayWriter())
+		const data = e.directory ? undefined : (await e.getData?.(new zip.Uint8ArrayWriter()))
 		const path = options?.stripLevel === 1 ? e.filename.substring(e.filename.indexOf('/') + 1) : e.filename
 		const type = e.directory ? 'dir' : 'file'
 		return { data, path, mtime: '', type, mode: 0 }
@@ -483,7 +468,7 @@ const initialize: core.ProjectInitializer = async (ctx) => {
 	
 		meta.registerSymbolRegistrar('mcmeta-summary', {
 			checksum: versionChecksum,
-			registrar: customSymbolRegistrar(summary, release),
+			registrar: je.dependency.symbolRegistrar(summary, release),
 		})
 	} catch (e) {
 		logger.error(`Failed to register symbol registrar: ${e}`)
@@ -491,7 +476,8 @@ const initialize: core.ProjectInitializer = async (ctx) => {
 	}
 
 	try {
-		registerAttributes(meta, release, versions)
+		je.registerMcdocAttributes(meta, summary.commands, release)
+		je.registerPackFormatAttribute(meta, versions as any as je.dependency.McmetaVersions, [])
 	} catch (e) {
 		logger.error(`Failed to register mcdoc attributes: ${e}`)
 		throw e
@@ -503,77 +489,6 @@ const initialize: core.ProjectInitializer = async (ctx) => {
 	nbt.initialize(ctx)
 
 	return { loadedVersion: release }
-}
-
-// Duplicate these from spyglass for now, until they are exported separately
-function registerAttributes(meta: core.MetaRegistry, release: ReleaseVersion, versions: VersionMeta[]) {
-	mcdoc.runtime.registerAttribute(meta, 'since', mcdoc.runtime.attribute.validator.string, {
-		filterElement: (config, _) => {
-			return ReleaseVersion.cmp(release, config as ReleaseVersion) >= 0
-		},
-	})
-	mcdoc.runtime.registerAttribute(meta, 'until', mcdoc.runtime.attribute.validator.string, {
-		filterElement: (config, _) => {
-			return ReleaseVersion.cmp(release, config as ReleaseVersion) < 0
-		},
-	})
-	mcdoc.runtime.registerAttribute(
-		meta,
-		'deprecated',
-		mcdoc.runtime.attribute.validator.optional(mcdoc.runtime.attribute.validator.string),
-		{
-			mapField: (config, field, _) => {
-				if (config === undefined) {
-					return { ...field, deprecated: true }
-				}
-				if (ReleaseVersion.cmp(release, config as ReleaseVersion) >= 0) {
-					return { ...field, deprecated: true }
-				}
-				return field
-			},
-		},
-	)
-	const maxPackFormat = versions[0].data_pack_version
-	mcdoc.runtime.registerAttribute(meta, 'pack_format', () => undefined, {
-		checker: (_, typeDef) => {
-			if (typeDef.kind !== 'literal' || typeof typeDef.value.value !== 'number') {
-				return undefined
-			}
-			const target = typeDef.value.value
-			return (node, ctx) => {
-				if (target > maxPackFormat) {
-					ctx.err.report(
-						localize('expected', localize('mcdoc.runtime.checker.range.number', localize('mcdoc.runtime.checker.range.right-inclusive', maxPackFormat))),
-						node,
-						3,
-					)
-				}
-			}
-		},
-	})
-}
-
-const McmetaSummaryUri = 'mcmeta://summary/registries.json'
-
-function customSymbolRegistrar(summary: McmetaSummary, release: ReleaseVersion): core.SymbolRegistrar {
-	return (symbols, ctx) => {
-		if (checkVersion(release, '26.4')) {
-			// Hacky fix until spyglass can be updated
-			delete summary.fluids['flowing_lava']
-			delete summary.fluids['flowing_water']
-		}
-		je.dependency.symbolRegistrar(summary, release)(symbols, ctx)
-
-		// Temporary until spyglass core is updated
-		for (const [registryId, registry] of Object.entries(summary.registries)) {
-			if (['context_float_provider', 'context_float_provider_type', 'context_int_provider', 'context_int_provider_type', 'worldgen/carver_type', 'worldgen/feature_type', 'worldgen/material_condition', 'worldgen/material_condition_type', 'worldgen/material_rule', 'worldgen/material_rule_type'].includes(registryId)) {
-				for (const entryId of registry) {
-					symbols.query(McmetaSummaryUri, registryId, core.ResourceLocation.lengthen(entryId))
-						.enter({ usage: { type: 'declaration' } })
-				}
-			}
-		}
-	}
 }
 
 const VanillaMcdocUri = 'mcdoc://vanilla-mcdoc/symbols.json'

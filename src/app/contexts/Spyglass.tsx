@@ -35,9 +35,23 @@ export function watchSpyglassUri(
 		if (!uri || !service) {
 			return
 		}
-		service.watchFile(uri, handler)
-		return () => service.unwatchFile(uri, handler)
+		service.watchDocument(uri, handler)
+		return () => service.unwatchDocument(uri, handler)
 	}, [service, uri, handler, ...inputs])
+}
+
+export function useProjectFileRevision() {
+	const { service } = useSpyglass()
+	const [revision, setRevision] = useState(0)
+
+	useEffect(() => {
+		if (!service) {
+			return
+		}
+		return service.watchProjectFiles(() => setRevision(value => value + 1))
+	}, [service])
+
+	return revision
 }
 
 export function useDocAndNode(original: DocAndNode, inputs?: Inputs): DocAndNode
@@ -53,7 +67,7 @@ export function useDocAndNode(original: DocAndNode | undefined, inputs: Inputs =
 		setWrapped(updated)
 	}, [original?.doc.uri, setWrapped, ...inputs])
 
-	return wrapped
+	return wrapped?.doc === original?.doc ? wrapped : original
 }
 
 export function SpyglassProvider({ children }: { children: ComponentChildren }) {
@@ -63,6 +77,17 @@ export function SpyglassProvider({ children }: { children: ComponentChildren }) 
 	const { value: service, loading: serviceLoading } = useAsync(() => {
 		return client.createService(version)
 	}, [client, version])
+
+	useEffect(() => {
+		if (!service) {
+			return
+		}
+		return () => {
+			service.close().catch(error => {
+				console.error('[SpyglassProvider] Failed to close service', error)
+			})
+		}
+	}, [service])
 
 	const value: SpyglassContext = {
 		client,

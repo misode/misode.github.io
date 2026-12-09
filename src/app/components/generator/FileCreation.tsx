@@ -50,9 +50,11 @@ export function FileCreation({ docAndNode, gen, method }: Props) {
 				: `${projectRoot}${pack}/${id.namespace}/${genPath(gen, version)}/${id.path}${gen.ext ?? '.json'}`
 		Analytics.saveProjectFile(method)
 		const text = docAndNode.doc.getText()
-		client.fs.writeFile(uri, text).then(() => {
+		const save = async () => {
+			await client.writeProjectFile(projectRoot, uri, text)
 			hideModal()
-		}).catch((e) => {
+		}
+		save().catch((e) => {
 			setError(message(e))
 		})
 	}, [version, project, client, fileId ])

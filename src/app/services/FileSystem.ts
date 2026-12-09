@@ -1,55 +1,22 @@
 import * as core from '@spyglassmc/core'
+import { BrowserExternals } from '@spyglassmc/core/lib/browser.js'
 import { message } from '../Utils.js'
 
-// Copied from spyglass because it isn't exported
-type Listener = (...args: any[]) => any
-class BrowserEventEmitter implements core.ExternalEventEmitter {
-	readonly #listeners = new Map<string, { all: Set<Listener>, once: Set<Listener> }>()
-
-	emit(eventName: string, ...args: any[]): boolean {
-		const listeners = this.#listeners.get(eventName)
-		if (!listeners?.all?.size) {
-			return false
-		}
-		for (const listener of listeners.all) {
-			listener(...args)
-			if (listeners.once.has(listener)) {
-				listeners.all.delete(listener)
-				listeners.once.delete(listener)
-			}
-		}
-		return false
-	}
-
-	on(eventName: string, listener: Listener): this {
-		if (!this.#listeners.has(eventName)) {
-			this.#listeners.set(eventName, { all: new Set(), once: new Set() })
-		}
-		const listeners = this.#listeners.get(eventName)!
-		listeners.all.add(listener)
-		return this
-	}
-
-	once(eventName: string, listener: Listener): this {
-		if (!this.#listeners.has(eventName)) {
-			this.#listeners.set(eventName, { all: new Set(), once: new Set() })
-		}
-		const listeners = this.#listeners.get(eventName)!
-		listeners.all.add(listener)
-		listeners.once.add(listener)
-		return this
-	}
+type IndexedDbFileSystemEvents = {
+	add: string,
+	change: string,
+	unlink: string,
 }
 
-export class IndexedDbFileSystem implements core.ExternalFileSystem {
+export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSystemEvents> implements core.ExternalFileSystem {
 	public static readonly dbName = 'misode-spyglass-fs'
 	public static readonly dbVersion = 1
 	public static readonly storeName = 'files'
 
 	private readonly db: Promise<IDBDatabase>
-	private watcher: IndexedDbWatcher | undefined
 
 	constructor() {
+		super()
 		this.db = new Promise((res, rej) => {
 			const request = indexedDB.open(IndexedDbFileSystem.dbName, IndexedDbFileSystem.dbVersion)
 			request.onerror = (e) => {
@@ -72,53 +39,67 @@ export class IndexedDbFileSystem implements core.ExternalFileSystem {
 
 	async mkdir(
 		location: core.FsLocation,
-		_options?: { mode?: number | undefined, recursive?: boolean | undefined } | undefined,
+		options?: { mode?: number | undefined, recursive?: boolean | undefined } | undefined,
 	): Promise<void> {
-		location = core.fileUtil.ensureEndingSlash(location.toString())
+		const uri = core.fileUtil.ensureEndingSlash(location.toString())
+		const directories = options?.recursive ? getDirectoryUris(uri) : [uri]
+		for (const directory of directories) {
+			await this.createDirectory(directory, options?.recursive ?? false)
+		}
+	}
+
+	private async createDirectory(uri: string, allowExisting: boolean): Promise<void> {
 		const db = await this.db
 		return new Promise((res, rej) => {
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readwrite')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
-			const getRequest = store.get(location)
+			const getRequest = store.get(uri)
 			getRequest.onsuccess = () => {
 				const entry = getRequest.result
 				if (entry !== undefined) {
-					rej(new Error(`EEXIST: ${location}`))
-				} else {
-					const putRequest = store.put({ uri: location, type: 'directory' })
-					putRequest.onsuccess = () => {
+					if (allowExisting && entry.type === 'directory') {
 						res()
+					} else {
+						rej(BrowserExternals.error.createKind('EEXIST', uri))
 					}
-					putRequest.onerror = () => {
-						rej()
-					}
+				} else {
+					store.put({ uri, type: 'directory' })
 				}
 			}
-			getRequest.onerror	= () => {
-				rej()
-			}
+			transaction.oncomplete = () => res()
+			transaction.onerror = () => rej(transaction.error)
+			transaction.onabort = () => rej(transaction.error)
 		})
 	}
+
 	async readdir(location: core.FsLocation): Promise<{ name: string, isDirectory(): boolean, isFile(): boolean, isSymbolicLink(): boolean }[]> {
-		location = core.fileUtil.ensureEndingSlash(location.toString())
+		const uri = core.fileUtil.ensureEndingSlash(location.toString())
 		const db = await this.db
 		return new Promise((res, rej) => {
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readonly')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
-			const request = store.openCursor(IDBKeyRange.bound(location, location + '\uffff'))
-			const result: { name: string, isDirectory(): boolean, isFile(): boolean, isSymbolicLink(): boolean }[] = []
+			const request = store.openCursor(IDBKeyRange.bound(uri, uri + '\uffff'))
+			const result = new Map<string, { name: string, isDirectory(): boolean, isFile(): boolean, isSymbolicLink(): boolean }>()
 			request.onsuccess = () => {
 				if (request.result) {
 					const entry = request.result.value
-					result.push({
-						name: request.result.key.toString(),
-						isDirectory: () => entry.type === 'directory',
-						isFile: () => entry.type === 'file',
-						isSymbolicLink: () => false,
-					})
+					const childPath = request.result.key.toString().slice(uri.length)
+					const segments = childPath.split('/').filter(Boolean)
+					const name = segments[0]
+					if (name !== undefined) {
+						const isDirectory = segments.length > 1 || entry.type === 'directory'
+						if (isDirectory || !result.has(name)) {
+							result.set(name, {
+								name,
+								isDirectory: () => isDirectory,
+								isFile: () => !isDirectory && entry.type === 'file',
+								isSymbolicLink: () => false,
+							})
+						}
+					}
 					request.result.continue()
 				} else {
-					res(result)
+					res([...result.values()])
 				}
 			}
 			request.onerror = () => {
@@ -126,19 +107,43 @@ export class IndexedDbFileSystem implements core.ExternalFileSystem {
 			}
 		})
 	}
-	async readFile(location: core.FsLocation): Promise<Uint8Array> {
-		location = location.toString()
+
+	async listFiles(location: core.FsLocation): Promise<string[]> {
+		const uri = core.fileUtil.ensureEndingSlash(location.toString())
 		const db = await this.db
 		return new Promise((res, rej) => {
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readonly')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
-			const request = store.get(location)
+			const request = store.openCursor(IDBKeyRange.bound(uri, uri + '\uffff'))
+			const result: string[] = []
+			request.onsuccess = () => {
+				if (request.result) {
+					if (request.result.value.type === 'file') {
+						result.push(request.result.key.toString())
+					}
+					request.result.continue()
+				} else {
+					res(result)
+				}
+			}
+			request.onerror = () => {
+				rej(request.error)
+			}
+		})
+	}
+	async readFile(location: core.FsLocation): Promise<Uint8Array> {
+		const uri = location.toString()
+		const db = await this.db
+		return new Promise((res, rej) => {
+			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readonly')
+			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
+			const request = store.get(uri)
 			request.onsuccess = () => {
 				const entry = request.result
 				if (!entry) {
-					rej(new Error(`ENOENT: ${location}`))
+					rej(BrowserExternals.error.createKind('ENOENT', uri))
 				} else if (entry.type === 'directory') {
-					rej(new Error(`EISDIR: ${location}`))
+					rej(BrowserExternals.error.createKind('EISDIR', uri))
 				} else {
 					res(entry.content)
 				}
@@ -151,21 +156,22 @@ export class IndexedDbFileSystem implements core.ExternalFileSystem {
 	async showFile(_location: core.FsLocation): Promise<void> {
 		throw new Error('showFile not supported on browser')
 	}
-	async stat(location: core.FsLocation): Promise<{ isDirectory(): boolean, isFile(): boolean }> {
-		location = location.toString()
+	async stat(location: core.FsLocation): Promise<{ isDirectory(): boolean, isFile(): boolean, isSymbolicLink(): boolean }> {
+		const uri = location.toString()
 		const db = await this.db
 		return new Promise((res, rej) => {
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readonly')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
-			const request = store.get(location)
+			const request = store.get(uri)
 			request.onsuccess = () => {
 				const entry = request.result
 				if (!entry) {
-					rej(new Error(`ENOENT: ${location}`))
+					rej(BrowserExternals.error.createKind('ENOENT', uri))
 				} else {
 					res({
 						isDirectory: () => entry.type === 'directory',
 						isFile: () => entry.type === 'file',
+						isSymbolicLink: () => false,
 					})
 				}
 			}
@@ -175,42 +181,59 @@ export class IndexedDbFileSystem implements core.ExternalFileSystem {
 		})
 	}
 	async unlink(location: core.FsLocation): Promise<void> {
-		location = location.toString()
+		return this.rm(location)
+	}
+	async rm(location: core.FsLocation, options?: { recursive?: boolean | undefined } | undefined): Promise<void> {
+		const uri = location.toString()
 		const db = await this.db
 		return new Promise((res, rej) => {
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readwrite')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
-			const getRequest = store.get(location)
+			const getRequest = store.get(uri)
+			const deletedUris: string[] = []
 			getRequest.onsuccess = () => {
 				const entry = getRequest.result
 				if (!entry) {
-					rej(new Error(`ENOENT: ${location}`))
+					rej(BrowserExternals.error.createKind('ENOENT', uri))
+				} else if (entry.type === 'directory' && !options?.recursive) {
+					rej(BrowserExternals.error.createKind('EISDIR', uri))
 				} else {
-					const deleteRequest = store.delete(location)
-					deleteRequest.onsuccess = () => {
-						this.watcher?.tryEmit('unlink', location)
-						res()
-					}
-					deleteRequest.onerror = () => {
-						rej()
+					const range = entry.type === 'directory'
+						? IDBKeyRange.bound(uri, uri + '\uffff')
+						: IDBKeyRange.only(uri)
+					const cursorRequest = store.openCursor(range)
+					cursorRequest.onsuccess = () => {
+						if (cursorRequest.result) {
+							if (cursorRequest.result.value.type === 'file') {
+								deletedUris.push(cursorRequest.result.key.toString())
+							}
+							cursorRequest.result.delete()
+							cursorRequest.result.continue()
+						}
 					}
 				}
 			}
 			getRequest.onerror = () => {
 				rej()
 			}
+			transaction.oncomplete = () => {
+				for (const deletedUri of deletedUris) {
+					this.emit('unlink', deletedUri)
+				}
+				res()
+			}
+			transaction.onerror = () => rej(transaction.error)
+			transaction.onabort = () => rej(transaction.error)
 		})
-	}
-	watch(locations: core.FsLocation[], _options: { usePolling?: boolean | undefined }): core.FsWatcher {
-		this.watcher = new IndexedDbWatcher(this.db, locations)
-		return this.watcher
 	}
 	async writeFile(
 		location: core.FsLocation,
 		data: string | Uint8Array,
-		_options?: { mode: number } | undefined,
+		_options?: { mode?: number | undefined } | undefined,
 	): Promise<void> {
-		location = location.toString()
+		const uri = location.toString()
+		const parentUri = uri.slice(0, uri.lastIndexOf('/') + 1)
+		await this.mkdir(parentUri, { recursive: true })
 		if (typeof data === 'string') {
 			data = new TextEncoder().encode(data)
 		}
@@ -218,62 +241,115 @@ export class IndexedDbFileSystem implements core.ExternalFileSystem {
 		return new Promise((res, rej) => {
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readwrite')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
-			const getRequest = store.get(location)
+			const getRequest = store.get(uri)
+			let event: 'add' | 'change' = 'add'
 			getRequest.onsuccess = () => {
 				const entry = getRequest.result
-				const putRequest = store.put({ uri: location, type: 'file', content: data })
-				putRequest.onsuccess = () => {
-					if (entry) {
-						this.watcher?.tryEmit('change', location)
-					} else {
-						this.watcher?.tryEmit('add', location)
-					}
-					res()
+				if (entry?.type === 'directory') {
+					rej(BrowserExternals.error.createKind('EISDIR', uri))
+					transaction.abort()
+					return
 				}
+				event = entry === undefined ? 'add' : 'change'
+				const putRequest = store.put({ uri, type: 'file', content: data })
 				putRequest.onerror = () => {
-					rej()
+					rej(putRequest.error)
 				}
 			}
 			getRequest.onerror = () => {
-				rej()
+				rej(getRequest.error)
 			}
+			transaction.oncomplete = () => {
+				this.emit(event, uri)
+				res()
+			}
+			transaction.onerror = () => rej(transaction.error)
+			transaction.onabort = () => rej(transaction.error)
 		})
 	}
 }
 
-class IndexedDbWatcher extends BrowserEventEmitter implements core.FsWatcher {
+export class IndexedDbProjectRootsWatcher extends core.EventDispatcher<core.FileWatcherEventMap> implements core.FileWatcher {
+	public readonly watchedFiles = new core.UriStore()
+	private readonly abortController = new AbortController()
+
 	constructor(
-		dbPromise: Promise<IDBDatabase>,
-		private readonly locations: core.FsLocation[],
+		private readonly fs: IndexedDbFileSystem,
+		private readonly roots: string[],
 	) {
 		super()
-		dbPromise.then((db) => {
-			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readonly')
-			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
-			const request = store.openKeyCursor()
-			request.onsuccess = () => {
-				if (request.result) {
-					const uri = request.result.key.toString()
-					this.tryEmit('add', uri)
-					request.result.continue()
-				} else {
-					this.emit('ready')
-				}
-			}
-			request.onerror = () => {
-				this.emit('error', new Error('Watcher error'))
-			}
-		})
+		fs.on('add', uri => this.add(uri), { signal: this.abortController.signal })
+		fs.on('change', uri => this.change(uri), { signal: this.abortController.signal })
+		fs.on('unlink', uri => this.unlink(uri), { signal: this.abortController.signal })
 	}
 
-	tryEmit(eventName: string, uri: string) {
-		for (const location of this.locations) {
-			if (uri.startsWith(location)) {
-				this.emit(eventName, uri)
-				break
-			}
+	async ready(): Promise<void> {
+		const files = await Promise.all(this.roots.map(root => this.fs.listFiles(root)))
+		for (const uri of files.flat()) {
+			this.add(uri)
+		}
+		this.emit('ready', undefined)
+	}
+
+	async close(): Promise<void> {
+		this.abortController.abort()
+	}
+
+	private isInRoots(uri: string) {
+		return this.roots.some(root => uri.startsWith(root))
+	}
+
+	private add(uri: string) {
+		if (!this.isInRoots(uri) || this.watchedFiles.has(uri)) {
+			return
+		}
+		this.watchedFiles.add(uri)
+		this.emit('add', uri)
+	}
+
+	private change(uri: string) {
+		if (!this.isInRoots(uri)) {
+			return
+		}
+		if (!this.watchedFiles.has(uri)) {
+			this.add(uri)
+		} else {
+			this.emit('change', uri)
 		}
 	}
 
-	async close(): Promise<void> {}
+	private unlink(uri: string) {
+		if (!this.isInRoots(uri) || !this.watchedFiles.has(uri)) {
+			return
+		}
+		this.watchedFiles.delete(uri)
+		this.emit('unlink', uri)
+	}
+}
+
+function getDirectoryUris(uri: string): string[] {
+	const schemeEnd = uri.indexOf('://')
+	if (schemeEnd < 0) {
+		return [uri]
+	}
+	let current = uri.slice(0, schemeEnd + 3)
+	return uri.slice(schemeEnd + 3).split('/').filter(Boolean).map(segment => {
+		current += `/${segment}/`
+		return current
+	})
+}
+
+export async function readdirRecursive(fs: core.ExternalFileSystem, location: string): Promise<string[]> {
+	const uri = core.fileUtil.ensureEndingSlash(location)
+	const entries = await fs.readdir(uri)
+	const nested = await Promise.all(entries.map(async entry => {
+		if (entry.isFile()) {
+			return [entry.name]
+		}
+		if (entry.isDirectory()) {
+			return (await readdirRecursive(fs, `${uri}${entry.name}/`)).map(path => `${entry.name}/${path}`)
+		}
+		return []
+	}))
+	return nested.flat()
 }

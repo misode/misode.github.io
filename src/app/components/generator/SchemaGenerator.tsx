@@ -27,7 +27,7 @@ interface Props {
 export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	const { locale } = useLocale()
 	const { version, changeVersion, changeTargetVersion } = useVersion()
-	const { service } = useSpyglass()
+	const { service, serviceLoading } = useSpyglass()
 	const { showModal } = useModal()
 	const { project, projectUri, setProjectUri, updateProject } = useProject()
 	const [error, setError] = useState<Error | string | null>(null)
@@ -121,10 +121,17 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		const docAndNode = await service.openFile(uri)
 		ignoreChange.current = false
 		Analytics.setGenerator(gen.id)
-		return docAndNode
+		return { service, uri, docAndNode }
 	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri])
 
-	const { doc } = docAndNode ?? {}
+	const activeDocAndNode = !serviceLoading
+		&& service?.version === version
+		&& !docLoading
+		&& docAndNode?.service === service
+		&& docAndNode.uri === uri
+		? docAndNode.docAndNode
+		: undefined
+	const { doc } = activeDocAndNode ?? {}
 
 	watchSpyglassUri(uri, () => {
 		if (!ignoreChange.current) {
@@ -162,11 +169,11 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	}
 
 	const saveFile = useCallback((method: Method) => {
-		if (!docAndNode) {
+		if (!activeDocAndNode) {
 			return
 		}
-		showModal(() => <FileCreation gen={gen} docAndNode={docAndNode} method={method} />)
-	}, [showModal, gen, docAndNode])
+		showModal(() => <FileCreation gen={gen} docAndNode={activeDocAndNode} method={method} />)
+	}, [showModal, gen, activeDocAndNode])
 
 	useEffect(() => {
 		const onKeyDown = async (e: KeyboardEvent) => {
@@ -411,7 +418,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			{error && <ErrorPanel error={error} onDismiss={() => setError(null)} />}
 			{docError
 				? <ErrorPanel error={docError} />
-				: <FileView docAndNode={docLoading ? undefined : docAndNode} />}
+				: <FileView docAndNode={activeDocAndNode} />}
 			<Footer donate={!gen.tags?.includes('partners')} />
 		</main>
 		<div class="popup-actions right-actions" style={`--offset: -${8 + actionsShown * 50}px;`}>
@@ -432,10 +439,10 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			</div>
 		</div>
 		<div class={`popup-preview${previewShown ? ' shown' : ''}`}>
-			<PreviewPanel docAndNode={docAndNode} id={gen.id} shown={previewShown} />
+			<PreviewPanel docAndNode={activeDocAndNode} id={gen.id} shown={previewShown} />
 		</div>
 		<div class={`popup-source${sourceShown ? ' shown' : ''}`}>
-			<SourcePanel docAndNode={docAndNode} {...{doCopy, doDownload, doImport}} copySuccess={copySuccess} onError={setError} />
+			<SourcePanel docAndNode={activeDocAndNode} {...{doCopy, doDownload, doImport}} copySuccess={copySuccess} onError={setError} />
 		</div>
 		<div class={`popup-share${shareShown ? ' shown' : ''}`}>
 			<TextInput value={shareUrl} readonly />
