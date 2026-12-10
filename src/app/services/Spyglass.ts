@@ -364,7 +364,7 @@ export class SpyglassService {
 			},
 		})
 		await service.project.init()
-		const projectRootsWatcher = new IndexedDbProjectRootsWatcher(client.fs, [PROJECTS_URI, DRAFTS_URI])
+		const projectRootsWatcher = new IndexedDbProjectRootsWatcher(client.fs, [PROJECTS_URI, DRAFTS_URI, UNSAVED_URI])
 		try {
 			await service.project.ready({ projectRootsWatcher })
 		} catch (e) {

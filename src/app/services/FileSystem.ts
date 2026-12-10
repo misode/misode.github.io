@@ -286,7 +286,9 @@ export class IndexedDbProjectRootsWatcher extends core.EventDispatcher<core.File
 	async ready(): Promise<void> {
 		const files = await Promise.all(this.roots.map(root => this.fs.listFiles(root)))
 		for (const uri of files.flat()) {
-			this.add(uri)
+			if (this.isInRoots(uri)) {
+				this.watchedFiles.add(uri)
+			}
 		}
 		this.emit('ready', undefined)
 	}
