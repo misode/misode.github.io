@@ -1,3 +1,4 @@
+import type { DocAndNode } from '@spyglassmc/core'
 import { route } from 'preact-router'
 import { useCallback, useEffect, useErrorBoundary, useMemo, useRef, useState } from 'preact/hooks'
 import type { Method } from '../../Analytics.js'
@@ -107,8 +108,11 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		}
 		if (text !== undefined) {
 			ignoreChange.current = true
-			await service.writeFile(uri, text)
-			ignoreChange.current = false
+			try {
+				await service.writeFile(uri, text)
+			} finally {
+				ignoreChange.current = false
+			}
 		} else {
 			text = await service.readFile(uri)
 			if (text === undefined) {
@@ -118,8 +122,12 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			}
 		}
 		ignoreChange.current = true
-		const docAndNode = await service.openFile(uri)
-		ignoreChange.current = false
+		let docAndNode: DocAndNode | undefined
+		try {
+			docAndNode = await service.openFile(uri)
+		} finally {
+			ignoreChange.current = false
+		}
 		Analytics.setGenerator(gen.id)
 		return { service, uri, docAndNode }
 	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri])
@@ -138,7 +146,6 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			setCurrentPreset(undefined, true)
 			setSharedSnippetId(undefined, true)
 		}
-		ignoreChange.current = false
 		setError(null)
 	}, [])
 
@@ -207,6 +214,13 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		return entries.map(e => e.startsWith('minecraft:') ? e.slice(10) : e)
 	}, [version, gen.id])
 
+	const selectPreset = useCallback((id: string) => {
+		Analytics.loadPreset(gen.id, id)
+		setSharedSnippetId(undefined, true)
+		changeTargetVersion(version, true)
+		setCurrentPreset(id)
+	}, [gen.id, setSharedSnippetId, changeTargetVersion, version, setCurrentPreset])
+
 	const getPresets = useCallback((search: string, close: () => void) => {
 		if (presets === undefined) {
 			return <span class="w-80 note">{locale('loading')}</span>
@@ -222,14 +236,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		return results.map(r => <button class="w-80 flex items-center cursor-pointer no-underline rounded p-1"  onClick={() => {selectPreset(r); close()}}>
 			{r}
 		</button>)
-	}, [presets])
-
-	const selectPreset = (id: string) => {
-		Analytics.loadPreset(gen.id, id)
-		setSharedSnippetId(undefined, true)
-		changeTargetVersion(version, true)
-		setCurrentPreset(id)
-	}
+	}, [presets, selectPreset])
 
 	const loadPreset = async (id: string) => {
 		try {
