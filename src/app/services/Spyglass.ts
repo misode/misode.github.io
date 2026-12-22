@@ -43,10 +43,6 @@ dispatch minecraft:resource[world] to struct WorldSettings {
 }
 `
 
-interface ClientDocument {
-	doc: TextDocument
-}
-
 export class SpyglassClient {
 	public static readonly FS = new IndexedDbFileSystem()
 	public readonly fs = SpyglassClient.FS
@@ -58,8 +54,6 @@ export class SpyglassClient {
 		},
 		fs: SpyglassClient.FS,
 	}
-
-	public readonly documents = new Map<string, ClientDocument>()
 
 	public async writeProjectFile(projectRoot: string, uri: string, content: string) {
 		const root = core.fileUtil.ensureEndingSlash(projectRoot)
@@ -83,17 +77,12 @@ export class SpyglassService {
 	private constructor (
 		public readonly version: VersionId,
 		public readonly logger: StoredLogger,
-		private readonly service: core.Service,
+		private readonly project: core.Project,
 		private readonly client: SpyglassClient,
 	) {
-		service.project.on('fileCreated', ({ uri }) => this.projectFileChanged(uri, 'created'))
-		service.project.on('fileModified', ({ uri }) => this.projectFileChanged(uri, 'modified'))
-		service.project.on('fileDeleted', ({ uri }) => {
-			if (this.client.documents.delete(uri)) {
-				service.project.onDidClose(uri)
-			}
-			this.projectFileChanged(uri, 'deleted')
-		})
+		project.on('fileCreated', ({ uri }) => this.projectFileChanged(uri, 'created'))
+		project.on('fileModified', ({ uri }) => this.projectFileChanged(uri, 'modified'))
+		project.on('fileDeleted', ({ uri }) => this.projectFileChanged(uri, 'deleted'))
 	}
 
 	private projectFileChanged(uri: string, type: ProjectFileChangeType) {
@@ -110,7 +99,7 @@ export class SpyglassService {
 		if (errors) {
 			err.errors = errors
 		}
-		return core.CheckerContext.create(this.service.project, { doc, err })
+		return core.CheckerContext.create(this.project, { doc, err })
 	}
 
 	public dissectUri(uri: string) {
@@ -118,56 +107,29 @@ export class SpyglassService {
 	}
 
 	public async openFile(uri: string) {
-		const lang = core.fileUtil.extname(uri)?.slice(1) ?? 'txt'
 		const content = await this.readFile(uri)
-		if (!content) {
+		if (content === undefined) {
 			return undefined
 		}
-		await this.service.project.onDidOpen(uri, lang, 1, content)
-		const docAndNode = await this.service.project.ensureClientManagedChecked(uri)
-		if (!docAndNode) {
-			return undefined
-		}
-		const document = this.client.documents.get(uri)
-		if (document === undefined) {
-			this.client.documents.set(uri, { doc: docAndNode.doc })
-		}
-		return docAndNode
+		return this.processFile(uri, content)
 	}
 
 	public async readFile(uri: string): Promise<string | undefined> {
 		try {
-			const buffer = await this.service.project.externals.fs.readFile(uri)
+			const buffer = await this.project.externals.fs.readFile(uri)
 			return new TextDecoder().decode(buffer)
 		} catch (e) {
 			return undefined
 		}
 	}
 
-	private async notifyChange(doc: TextDocument) {
-		const docAndNode = this.service.project.getClientManaged(doc.uri)
-		if (docAndNode) {
-			await this.service.project.onDidChange(doc.uri, [{ text: doc.getText() }], doc.version + 1)
-		} else {
-			await this.service.project.onDidOpen(doc.uri, doc.languageId, doc.version, doc.getText())
-		}
-		const updated = await this.service.project.ensureClientManagedChecked(doc.uri)
-		if (!updated) {
-			throw new Error(`[SpyglassService] Cannot process document ${doc.uri}`)
-		}
-		return updated
+	public async writeFile(uri: string, content: string) {
+		await this.project.externals.fs.writeFile(uri, content)
 	}
 
-	public async writeFile(uri: string, content: string) {
-		const document = this.client.documents.get(uri)
-		if (document) {
-			TextDocument.update(document.doc, [{ text: content }], document.doc.version + 1)
-		}
-		await this.service.project.externals.fs.writeFile(uri, content)
-		if (document) {
-			return this.notifyChange(document.doc)
-		}
-		return undefined
+	public async updateFile(file: core.DocAndNode, content: string) {
+		await this.writeFile(file.doc.uri, content)
+		return this.processFile(file.doc.uri, content, file.doc.version + 1)
 	}
 
 	public async renameFile(oldUri: string, newUri: string) {
@@ -175,39 +137,100 @@ export class SpyglassService {
 		if (content === undefined) {
 			throw new Error(`Cannot rename nonexistent file ${oldUri}`)
 		}
-		await this.service.project.externals.fs.writeFile(newUri, content)
-		await this.service.project.externals.fs.unlink(oldUri)
-		const d = this.client.documents.get(oldUri)
-		if (d) {
-			await this.service.project.onDidOpen(newUri, d.doc.languageId, d.doc.version, d.doc.getText())
-			const docAndNode = await this.service.project.ensureClientManagedChecked(newUri)
-			if (!docAndNode) {
-				throw new Error(`Cannot open renamed file ${newUri}`)
-			}
-			this.client.documents.set(newUri, { doc: docAndNode.doc })
-		}
+		await this.project.externals.fs.writeFile(newUri, content)
+		await this.project.externals.fs.rm(oldUri)
 	}
 
-	public async applyEdit(uri: string, edit: (node: core.FileNode<core.AstNode>) => void) {
-		const document = this.client.documents.get(uri)
-		if (document === undefined) {
-			throw new Error(`[SpyglassService] Document doesn't exist: ${uri}`)
-		}
-		const docAndNode = this.service.project.getClientManaged(uri)
-		if (!docAndNode) {
-			throw new Error(`[SpyglassService] Cannot get document AST: ${uri}`)
-		}
-		edit(docAndNode.node)
-		const newText = this.service.format(docAndNode.node, docAndNode.doc, 2, true)
-		TextDocument.update(document.doc, [{ text: newText }], document.doc.version + 1)
-		await this.service.project.externals.fs.writeFile(uri, document.doc.getText())
-		return this.notifyChange(document.doc)
+	public async applyEdit(file: core.DocAndNode, edit: (node: core.FileNode<core.AstNode>) => void) {
+		edit(file.node)
+		const newText = this.format(file.node, file.doc)
+		return this.updateFile(file, newText)
 	}
 
 	public formatNode(node: json.JsonNode, uri: string) {
-		const formatter = this.service.project.meta.getFormatter(node.type)
+		const formatter = this.project.meta.getFormatter(node.type)
 		const doc = TextDocument.create(uri, 'json', 1, '')
-		const ctx = core.FormatterContext.create(this.service.project, { doc, tabSize: 2, insertSpaces: true })
+		const ctx = core.FormatterContext.create(this.project, { doc, tabSize: 2, insertSpaces: true })
+		return formatter(node, ctx)
+	}
+
+	public async processFile(uri: string, content: string, version = 1): Promise<core.DocAndNode> {
+		const extension = core.fileUtil.extname(uri) ?? '.txt'
+		const languageId = this.project.meta.getLanguageID(extension) ?? extension.slice(1)
+		const doc = TextDocument.create(uri, languageId, version, content)
+		const node = this.parse(doc)
+		await this.bind(doc, node)
+		await this.check(doc, node)
+		return { doc, node }
+	}
+
+	private parse(doc: TextDocument): core.FileNode<core.AstNode> {
+		const ctx = core.ParserContext.create(this.project, { doc })
+		const parser = ctx.meta.getParserForLanguageId(ctx.doc.languageId)
+		if (!parser) {
+			return {
+				type: 'file',
+				range: core.Range.create(0),
+				children: [],
+				locals: Object.create(null),
+				parserErrors: [],
+			}
+		}
+		return core.file(parser)(new core.Source(doc.getText()), ctx)
+	}
+
+	private async bind(doc: TextDocument, node: core.FileNode<core.AstNode>) {
+		const binder = this.project.meta.getBinder(node.type)
+		const ctx = core.BinderContext.create(this.project, { doc })
+		ctx.symbols.clear({ contributor: 'binder', uri: doc.uri })
+		await ctx.symbols.contributeAsAsync('binder', async () => {
+			await binder(core.StateProxy.create(node), ctx)
+			node.binderErrors = ctx.err.dump()
+		})
+	}
+
+	private async check(doc: TextDocument, node: core.FileNode<core.AstNode>) {
+		const checker = this.project.meta.getChecker(node.type)
+		const ctx = core.CheckerContext.create(this.project, { doc })
+		ctx.symbols.clear({ contributor: 'checker', uri: doc.uri })
+		await ctx.symbols.contributeAsAsync('checker', async () => {
+			await checker(core.StateProxy.create(node), ctx)
+			node.checkerErrors = ctx.err.dump()
+			this.lint(doc, node)
+		})
+	}
+
+	private lint(doc: TextDocument, node: core.FileNode<core.AstNode>) {
+		const errors: core.LanguageError[] = []
+		for (const [ruleName, rawValue] of Object.entries(this.project.config.lint)) {
+			const result = core.LinterConfigValue.destruct(rawValue)
+			if (!result) {
+				continue
+			}
+			const { ruleSeverity, ruleValue } = result
+			const { configValidator, linter, nodePredicate } = this.project.meta.getLinter(ruleName)
+			if (!configValidator(ruleName, ruleValue, this.logger)) {
+				continue
+			}
+			const ctx = core.LinterContext.create(this.project, {
+				doc,
+				err: new core.LinterErrorReporter(ruleName, ruleSeverity, this.project.ctx['errorSource']),
+				ruleName,
+				ruleValue,
+			})
+			core.traversePreOrder(node, () => true, () => true, (child) => {
+				if (nodePredicate(child)) {
+					linter(core.StateProxy.create(child), ctx)
+				}
+			})
+			errors.push(...ctx.err.dump())
+		}
+		node.linterErrors = errors
+	}
+
+	private format(node: core.FileNode<core.AstNode>, doc: TextDocument) {
+		const formatter = this.project.meta.getFormatter(node.type)
+		const ctx = core.FormatterContext.create(this.project, { doc, tabSize: 2, insertSpaces: true })
 		return formatter(node, ctx)
 	}
 
@@ -258,7 +281,7 @@ export class SpyglassService {
 
 	public async close() {
 		this.projectFileWatchers.clear()
-		await this.service.project.close()
+		await this.project.close()
 	}
 
 	public static async create(versionId: VersionId, client: SpyglassClient) {
@@ -267,7 +290,41 @@ export class SpyglassService {
 		await Promise.allSettled(INITIAL_DIRS.map(async uri => client.externals.fs.mkdir(uri)))
 		const version = siteConfig.versions.find(v => v.id === versionId)!
 		const logger = new StoredLogger(console)
-		const service = new core.Service({
+		const project = new core.Project({
+			cacheRoot: CACHE_URI,
+			projectRoots: [ROOT_URI],
+			externals: client.externals,
+			defaultConfig: core.ConfigService.merge(core.VanillaConfig, {
+				env: {
+					gameVersion: version.dynamic ? version.id : version.ref,
+					dependencies: ['@misode-mcdoc'],
+					customResources: {
+						text_component: {
+							category: 'text_component',
+						},
+						world: {
+							category: 'world',
+						},
+						...Object.fromEntries(siteConfig.generators.filter(gen => gen.dependency).map(gen =>
+							[gen.path ?? gen.id, {
+								category: gen.id,
+								pack: gen.tags?.includes('assets') ? 'assets' : 'data',
+							}]
+						)),
+					},
+				},
+				lint: {
+					idOmitDefaultNamespace: false,
+					undeclaredSymbol: [
+						{
+							if: { category: ['bossbar', 'objective', 'team', 'shader'] },
+							then: { declare: 'block' },
+						},
+						...core.VanillaConfig.lint.undeclaredSymbol as any[],
+					],
+				},
+			}),
+			initializers: [mcdoc.initialize, initialize],
 			logger,
 			profilers: new core.ProfilerFactory(logger, [
 				'cache#load',
@@ -276,60 +333,23 @@ export class SpyglassService {
 				'project#ready',
 				'project#ready#bind',
 			]),
-			project: {
-				cacheRoot: CACHE_URI,
-				projectRoots: [ROOT_URI],
-				externals: client.externals,
-				defaultConfig: core.ConfigService.merge(core.VanillaConfig, {
-					env: {
-						gameVersion: version.dynamic ? version.id : version.ref,
-						dependencies: ['@misode-mcdoc'],
-						customResources: {
-							text_component: {
-								category: 'text_component',
-							},
-							world: {
-								category: 'world',
-							},
-							// Partner resources
-							...Object.fromEntries(siteConfig.generators.filter(gen => gen.dependency).map(gen =>
-								[gen.path ?? gen.id, {
-									category: gen.id,
-									pack: gen.tags?.includes('assets') ? 'assets' : 'data',
-								}]
-							)),
-						},
-					},
-					lint: {
-						idOmitDefaultNamespace: false,
-						undeclaredSymbol: [
-							{
-								if: { category: ['bossbar', 'objective', 'team', 'shader'] },
-								then: { declare: 'block' },
-							},
-							...core.VanillaConfig.lint.undeclaredSymbol as any[],
-						],
-					},
-				}),
-				initializers: [mcdoc.initialize, initialize],
-			},
 		})
-		await service.project.init()
+		await project.init()
 		const projectRootsWatcher = new IndexedDbProjectRootsWatcher(client.fs, [PROJECTS_URI, DRAFTS_URI, UNSAVED_URI])
 		try {
-			await service.project.ready({ projectRootsWatcher })
+			await project.ready({ projectRootsWatcher })
 		} catch (e) {
 			await projectRootsWatcher.close()
 			throw e
 		}
 		setTimeout(() => {
 			if (currentServiceId === SpyglassService.activeServiceId) {
-				service.project.cacheService.save()
+				project.cacheService.save()
 			} else {
 				logger.info('[SpyglassService] Skipped saving the cache because another service is active')
 			}
 		}, 10_000)
-		return new SpyglassService(versionId, logger, service, client)
+		return new SpyglassService(versionId, logger, project, client)
 	}
 }
 

@@ -114,9 +114,9 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 				await service.writeFile(uri, text)
 			}
 		}
-		const docAndNode = await service.openFile(uri)
+		const docAndNode = await service.processFile(uri, text)
 		Analytics.setGenerator(gen.id)
-		return docAndNode ? { service, file: docAndNode } : undefined
+		return { service, file: docAndNode }
 	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri])
 
 	const [file, setFile] = useState<DocAndNode>()
@@ -169,8 +169,8 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			} else {
 				undoStack.current.push(previousText)
 			}
-			const updated = await service.writeFile(current.doc.uri, text)
-			if (updated && fileRef.current?.doc.uri === current.doc.uri) {
+			const updated = await service.updateFile(current, text)
+			if (fileRef.current?.doc.uri === current.doc.uri) {
 				acceptFile(updated)
 				contentChanged()
 			}
@@ -187,7 +187,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			}
 			undoStack.current.push(current.doc.getText())
 			redoStack.current = []
-			const updated = await service.applyEdit(current.doc.uri, edit)
+			const updated = await service.applyEdit(current, edit)
 			if (fileRef.current?.doc.uri === current.doc.uri) {
 				acceptFile(updated)
 				contentChanged()
