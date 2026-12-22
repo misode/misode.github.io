@@ -9,7 +9,7 @@ import * as zip from '@zip.js/zip.js'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 import type { ConfigGenerator, ConfigVersion } from '../Config.js'
 import siteConfig from '../Config.js'
-import { computeIfAbsent, genPath } from '../Utils.js'
+import { genPath } from '../Utils.js'
 import type { VanillaMcdocSymbols, VersionMeta } from './DataFetcher.js'
 import { fetchBlockStates, fetchRegistries, fetchVanillaMcdoc, fetchVersions, getVersionChecksum } from './DataFetcher.js'
 import { IndexedDbFileSystem, IndexedDbProjectRootsWatcher, readdirRecursive } from './FileSystem.js'
@@ -45,8 +45,6 @@ dispatch minecraft:resource[world] to struct WorldSettings {
 
 interface ClientDocument {
 	doc: TextDocument
-	undoStack: string[]
-	redoStack: string[]
 }
 
 export class SpyglassClient {
@@ -80,7 +78,6 @@ type ProjectFileChangeType = 'created' | 'modified' | 'deleted'
 
 export class SpyglassService {
 	private static activeServiceId = 1
-	private readonly documentWatchers = new Map<string, ((docAndNode: core.DocAndNode) => void)[]>()
 	private readonly projectFileWatchers = new Set<(uri: string, type: ProjectFileChangeType) => void>()
 
 	private constructor (
@@ -89,12 +86,6 @@ export class SpyglassService {
 		private readonly service: core.Service,
 		private readonly client: SpyglassClient,
 	) {
-		service.project.on('documentUpdated', (e) => {
-			const uriWatchers = this.documentWatchers.get(e.doc.uri) ?? []
-			for (const handler of uriWatchers) {
-				handler(e)
-			}
-		})
 		service.project.on('fileCreated', ({ uri }) => this.projectFileChanged(uri, 'created'))
 		service.project.on('fileModified', ({ uri }) => this.projectFileChanged(uri, 'modified'))
 		service.project.on('fileDeleted', ({ uri }) => {
@@ -139,7 +130,7 @@ export class SpyglassService {
 		}
 		const document = this.client.documents.get(uri)
 		if (document === undefined) {
-			this.client.documents.set(uri, { doc: docAndNode.doc, undoStack: [], redoStack: [] })
+			this.client.documents.set(uri, { doc: docAndNode.doc })
 		}
 		return docAndNode
 	}
@@ -160,20 +151,23 @@ export class SpyglassService {
 		} else {
 			await this.service.project.onDidOpen(doc.uri, doc.languageId, doc.version, doc.getText())
 		}
-		await this.service.project.ensureClientManagedChecked(doc.uri)
+		const updated = await this.service.project.ensureClientManagedChecked(doc.uri)
+		if (!updated) {
+			throw new Error(`[SpyglassService] Cannot process document ${doc.uri}`)
+		}
+		return updated
 	}
 
 	public async writeFile(uri: string, content: string) {
 		const document = this.client.documents.get(uri)
 		if (document) {
-			document.undoStack.push(document.doc.getText())
-			document.redoStack = []
 			TextDocument.update(document.doc, [{ text: content }], document.doc.version + 1)
 		}
 		await this.service.project.externals.fs.writeFile(uri, content)
 		if (document) {
-			await this.notifyChange(document.doc)
+			return this.notifyChange(document.doc)
 		}
+		return undefined
 	}
 
 	public async renameFile(oldUri: string, newUri: string) {
@@ -190,25 +184,24 @@ export class SpyglassService {
 			if (!docAndNode) {
 				throw new Error(`Cannot open renamed file ${newUri}`)
 			}
-			this.client.documents.set(newUri, { ...d, doc: docAndNode.doc })
+			this.client.documents.set(newUri, { doc: docAndNode.doc })
 		}
 	}
 
 	public async applyEdit(uri: string, edit: (node: core.FileNode<core.AstNode>) => void) {
 		const document = this.client.documents.get(uri)
-		if (document !== undefined) {
-			document.undoStack.push(document.doc.getText())
-			document.redoStack = []
-			const docAndNode = this.service.project.getClientManaged(uri)
-			if (!docAndNode) {
-				throw new Error(`[Spyglass#applyEdit] Cannot get doc and node: ${uri}`)
-			}
-			edit(docAndNode.node)
-			const newText = this.service.format(docAndNode.node, docAndNode.doc, 2, true)
-			TextDocument.update(document.doc, [{ text: newText }], document.doc.version + 1)
-			await this.service.project.externals.fs.writeFile(uri, document.doc.getText())
-			await this.notifyChange(document.doc)
+		if (document === undefined) {
+			throw new Error(`[SpyglassService] Document doesn't exist: ${uri}`)
 		}
+		const docAndNode = this.service.project.getClientManaged(uri)
+		if (!docAndNode) {
+			throw new Error(`[SpyglassService] Cannot get document AST: ${uri}`)
+		}
+		edit(docAndNode.node)
+		const newText = this.service.format(docAndNode.node, docAndNode.doc, 2, true)
+		TextDocument.update(document.doc, [{ text: newText }], document.doc.version + 1)
+		await this.service.project.externals.fs.writeFile(uri, document.doc.getText())
+		return this.notifyChange(document.doc)
 	}
 
 	public formatNode(node: json.JsonNode, uri: string) {
@@ -216,36 +209,6 @@ export class SpyglassService {
 		const doc = TextDocument.create(uri, 'json', 1, '')
 		const ctx = core.FormatterContext.create(this.service.project, { doc, tabSize: 2, insertSpaces: true })
 		return formatter(node, ctx)
-	}
-
-	public async undoEdit(uri: string) {
-		const document = this.client.documents.get(uri)
-		if (document === undefined) {
-			throw new Error(`[Spyglass#undoEdits] Document doesn't exist: ${uri}`)
-		}
-		const lastUndo = document.undoStack.pop()
-		if (lastUndo === undefined) {
-			return
-		}
-		document.redoStack.push(document.doc.getText())
-		TextDocument.update(document.doc, [{ text: lastUndo }], document.doc.version + 1)
-		await this.service.project.externals.fs.writeFile(uri, document.doc.getText())
-		await this.notifyChange(document.doc)
-	}
-
-	public async redoEdit(uri: string) {
-		const document = this.client.documents.get(uri)
-		if (document === undefined) {
-			throw new Error(`[Spyglass#redoEdits] Document doesn't exist: ${uri}`)
-		}
-		const lastRedo = document.redoStack.pop()
-		if (lastRedo === undefined) {
-			return
-		}
-		document.undoStack.push(document.doc.getText())
-		TextDocument.update(document.doc, [{ text: lastRedo }], document.doc.version + 1)
-		await this.service.project.externals.fs.writeFile(uri, document.doc.getText())
-		await this.notifyChange(document.doc)
 	}
 
 	public getUnsavedFileUri(gen: ConfigGenerator) {
@@ -257,17 +220,6 @@ export class SpyglassService {
 		}
 		const pack = gen.tags?.includes('assets') ? 'assets' : 'data'
 		return `${UNSAVED_URI}${pack}/draft/${genPath(gen, this.version)}/draft${gen.ext ?? '.json'}`
-	}
-
-	public watchDocument(uri: string, handler: (docAndNode: core.DocAndNode) => void) {
-		const uriWatchers = computeIfAbsent(this.documentWatchers, uri, () => [])
-		uriWatchers.push(handler)
-	}
-
-	public unwatchDocument(uri: string, handler: (docAndNode: core.DocAndNode) => void) {
-		const uriWatchers = computeIfAbsent(this.documentWatchers, uri, () => [])
-		const index = uriWatchers.findIndex(w => w === handler)
-		uriWatchers.splice(index, 1)
 	}
 
 	public watchTree(prefix: string, handler: (uris: string[]) => void) {
@@ -305,7 +257,6 @@ export class SpyglassService {
 	}
 
 	public async close() {
-		this.documentWatchers.clear()
 		this.projectFileWatchers.clear()
 		await this.service.project.close()
 	}

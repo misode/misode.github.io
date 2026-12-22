@@ -1,15 +1,16 @@
-import type { DocAndNode } from '@spyglassmc/core'
+import type { AstNode, DocAndNode, FileNode } from '@spyglassmc/core'
 import { JsonFileNode } from '@spyglassmc/json'
 import { useErrorBoundary } from 'preact/hooks'
-import { useDocAndNode, useSpyglass } from '../../contexts/Spyglass.jsx'
+import { useSpyglass } from '../../contexts/Spyglass.jsx'
 import { message } from '../../Utils.js'
 import { ErrorPanel } from '../ErrorPanel.jsx'
 import { JsonFileView } from './JsonFileView.jsx'
 
 type FileViewProps = {
-	docAndNode: DocAndNode | undefined,
+	file: DocAndNode | undefined,
+	onEdit: (edit: (node: FileNode<AstNode>) => void) => void,
 }
-export function FileView({ docAndNode: original }: FileViewProps) {
+export function FileView({ file, onEdit }: FileViewProps) {
 	const { serviceLoading } = useSpyglass()
 
 	const [error, errorRetry] = useErrorBoundary()
@@ -21,8 +22,7 @@ export function FileView({ docAndNode: original }: FileViewProps) {
 		return <ErrorPanel error={viewError} onDismiss={errorRetry} />
 	}
 
-	const docAndNode = useDocAndNode(original)
-	if (!docAndNode || serviceLoading) {
+	if (!file || serviceLoading) {
 		return <div class="file-view flex flex-col gap-1">
 			<div class="skeleton rounded-md h-[34px] w-[200px]"></div>
 			<div class="skeleton rounded-md h-[34px] w-[240px]"></div>
@@ -32,10 +32,10 @@ export function FileView({ docAndNode: original }: FileViewProps) {
 		</div>
 	}
 
-	const fileNode = docAndNode?.node.children[0]
+	const fileNode = file.node.children[0]
 	if (JsonFileNode.is(fileNode)) {
-		return <JsonFileView docAndNode={docAndNode} node={fileNode.children[0]} />
+		return <JsonFileView file={file} node={fileNode.children[0]} onEdit={onEdit} />
 	}
 
-	return <ErrorPanel error={`Cannot view file ${docAndNode.doc.uri}`} />
+	return <ErrorPanel error={`Cannot view file ${file.doc.uri}`} />
 }

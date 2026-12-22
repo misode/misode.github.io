@@ -1,6 +1,5 @@
 import type { DocAndNode } from '@spyglassmc/core'
 import { useErrorBoundary } from 'preact/hooks'
-import { useDocAndNode } from '../../contexts/Spyglass.jsx'
 import { useVersion } from '../../contexts/Version.jsx'
 import { checkVersion } from '../../services/index.js'
 import { safeJsonParse } from '../../Utils.js'
@@ -11,13 +10,11 @@ export const HasPreview = ['loot_table', 'recipe', 'dialog', 'dimension', 'world
 
 type PreviewPanelProps = {
 	id: string,
-	docAndNode: DocAndNode | undefined,
+	file: DocAndNode | undefined,
 	shown: boolean,
 }
-export function PreviewPanel({ id, docAndNode: original, shown }: PreviewPanelProps) {
-	if (!original) return <></>
-
-	const docAndNode = useDocAndNode(original)
+export function PreviewPanel({ id, file, shown }: PreviewPanelProps) {
+	if (!file) return <></>
 
 	const [error, dismissError] = useErrorBoundary()
 
@@ -30,7 +27,7 @@ export function PreviewPanel({ id, docAndNode: original, shown }: PreviewPanelPr
 	}
 
 	return <div class="h-full">
-		<PreviewContent key={id} id={id} docAndNode={docAndNode} shown={shown} />
+		<PreviewContent key={id} id={id} docAndNode={file} shown={shown} />
 	</div>
 }
 
