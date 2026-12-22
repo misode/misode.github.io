@@ -148,7 +148,7 @@ function generatePool(pool: any, consumer: ItemConsumer, ctx: LootContext) {
 		const poolConsumer = decorateFunction(pool.modifier ?? pool.functions, consumer, ctx)
 
 		const rolls = computeInt(pool.rolls, ctx) + Math.floor(computeFloat(pool.bonus_rolls, ctx) * ctx.luck)
-		for (let i = 0; i < rolls; i += 1) {
+		for (let i = 0; i < Math.min(rolls, 99); i += 1) {
 			let totalWeight = 0
 			const entries: any[] = []
 
@@ -706,15 +706,23 @@ function computeInt(root: any, ctx: LootContext): number {
 		case 'from_float':
 			return Math.floor(computeFloat(root.input, ctx))
 		case 'max': {
+			const inputs = Array.isArray(root.inputs) ? root.inputs : [root.inputs]
+			if (inputs.length === 0) {
+				return 0
+			}
 			let value = -Infinity
-			for (const operand of root.inputs ?? []) {
+			for (const operand of inputs) {
 				value = Math.max(value, computeInt(operand, ctx))
 			}
 			return value
 		}
 		case 'min': {
+			const inputs = Array.isArray(root.inputs) ? root.inputs : [root.inputs]
+			if (inputs.length === 0) {
+				return 0
+			}
 			let value = Infinity
-			for (const operand of root.inputs ?? []) {
+			for (const operand of inputs) {
 				value = Math.min(value, computeInt(operand, ctx))
 			}
 			return value
@@ -839,15 +847,23 @@ function computeFloat(root: any, ctx: LootContext): number {
 			return Math.sqrt(sumOfSquares)
 		}
 		case 'max': {
+			const inputs = Array.isArray(root.inputs) ? root.inputs : [root.inputs]
+			if (inputs.length === 0) {
+				return 0
+			}
 			let value = -Infinity
-			for (const operand of root.inputs ?? []) {
+			for (const operand of inputs) {
 				value = Math.max(value, computeFloat(operand, ctx))
 			}
 			return value
 		}
 		case 'min': {
+			const inputs = Array.isArray(root.inputs) ? root.inputs : [root.inputs]
+			if (inputs.length === 0) {
+				return 0
+			}
 			let value = Infinity
-			for (const operand of root.inputs ?? []) {
+			for (const operand of inputs) {
 				value = Math.min(value, computeFloat(operand, ctx))
 			}
 			return value
