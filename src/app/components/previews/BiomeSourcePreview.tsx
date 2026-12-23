@@ -7,7 +7,7 @@ import type { Color } from '../../Utils.js'
 import { hexToRgb, iterateWorld2D, randomSeed, safeJsonParse, stringToColor } from '../../Utils.js'
 import { ErrorPanel } from '../ErrorPanel.jsx'
 import { Btn, BtnMenu, NumberInput } from '../index.js'
-import { Deepslate } from './Deepslate.js'
+import { Deepslate, expandBiomeSourcePreset } from './Deepslate.js'
 import type { PreviewProps } from './index.js'
 import { InteractiveCanvas2D } from './InteractiveCanvas2D.jsx'
 
@@ -35,9 +35,10 @@ export const BiomeSourcePreview = ({ docAndNode, shown }: PreviewProps) => {
 
 	const { value: biomeSource, error: biomeError } = useAsync(async function loadBiomeSource() {
 		if (!deepslate) return undefined
+		const biomeSourceData = await expandBiomeSourcePreset(version, data?.generator?.biome_source)
 		const projectData = await getWorldgenProjectData(project)
 		deepslate.loadProjectData(projectData)
-		return deepslate.initBiomeSampler(seed, data?.generator?.settings, data?.generator?.biome_source)
+		return deepslate.initBiomeSampler(seed, data?.generator?.settings, biomeSourceData)
 	}, [deepslate, text, seed, project, projectFileRevision])
 
 	const ctx = useRef<CanvasRenderingContext2D>()

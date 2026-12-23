@@ -52,6 +52,26 @@ export namespace Deepslate {
 	}
 }
 
+const MultiNoisePresetDimensions: Record<string, string> = {
+	'minecraft:overworld': 'overworld',
+	'minecraft:nether': 'the_nether',
+}
+
+// Deepslate only reads an inline list of biomes, so a preset needs to be expanded first
+export async function expandBiomeSourcePreset(version: VersionId, biomeSourceData: unknown) {
+	if (!isObject(biomeSourceData) || typeof biomeSourceData.type !== 'string' || typeof biomeSourceData.preset !== 'string') {
+		return biomeSourceData
+	}
+	const preset = biomeSourceData.preset.replace(/^(minecraft:)?/, 'minecraft:')
+	if (biomeSourceData.type.replace(/^minecraft:/, '') !== 'multi_noise' || !(preset in MultiNoisePresetDimensions)) {
+		return biomeSourceData
+	}
+	// The vanilla dimension presets in the summary have their biomes listed inline
+	const dimensions = await fetchAllPresets(version, 'dimension')
+	const dimension = dimensions.get(MultiNoisePresetDimensions[preset]) as any
+	return { type: biomeSourceData.type, biomes: dimension?.generator?.biome_source?.biomes }
+}
+
 export class Deepslate263 implements Deepslate {
 	private constructor(
 		private readonly d: typeof deepslate263,
