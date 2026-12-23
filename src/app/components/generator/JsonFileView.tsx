@@ -42,7 +42,7 @@ export function JsonFileView({ file, node, onEdit }: JsonFileViewProps) {
 			...file.node.checkerErrors ?? [],
 			...file.node.linterErrors ?? [],
 		]
-		const checkerCtx = service.getCheckerContext(file.doc, errors)
+		const checkerCtx = service.getCheckerContext(file.doc, errors, file.node)
 		return { ...checkerCtx, makeEdit }
 	}, [file, service, makeEdit])
 

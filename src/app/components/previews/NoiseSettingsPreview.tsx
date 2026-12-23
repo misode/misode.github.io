@@ -2,7 +2,6 @@ import { clampedMap } from 'deepslate'
 import type { mat3 } from 'gl-matrix'
 import { useCallback, useRef, useState } from 'preact/hooks'
 import { getWorldgenProjectData, useLocale, useProject, useVersion } from '../../contexts/index.js'
-import { useProjectFileRevision } from '../../contexts/Spyglass.jsx'
 import { useAsync } from '../../hooks/index.js'
 import { checkVersion, fetchRegistries } from '../../services/index.js'
 import { Store } from '../../Store.js'
@@ -19,8 +18,7 @@ import { InteractiveCanvas2D } from './InteractiveCanvas2D.jsx'
 export const NoiseSettingsPreview = ({ docAndNode, shown }: PreviewProps) => {
 	const { locale } = useLocale()
 	const { version } = useVersion()
-	const { project } = useProject()
-	const projectFileRevision = useProjectFileRevision()
+	const { project, projectFileRevision } = useProject()
 	const [seed, setSeed] = useState(randomSeed())
 	const [biome, setBiome] = useState('minecraft:plains')
 	const [layer, setLayer] = useState('terrain')

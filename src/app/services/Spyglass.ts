@@ -5,14 +5,14 @@ import type { ReleaseVersion } from '@spyglassmc/java-edition/lib/dependency/ind
 import * as json from '@spyglassmc/json'
 import * as mcdoc from '@spyglassmc/mcdoc'
 import * as nbt from '@spyglassmc/nbt'
-import * as zip from '@zip.js/zip.js'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 import type { ConfigGenerator, ConfigVersion } from '../Config.js'
 import siteConfig from '../Config.js'
 import { genPath } from '../Utils.js'
 import type { VanillaMcdocSymbols, VersionMeta } from './DataFetcher.js'
 import { fetchBlockStates, fetchRegistries, fetchVanillaMcdoc, fetchVersions, getVersionChecksum } from './DataFetcher.js'
-import { IndexedDbFileSystem, IndexedDbProjectRootsWatcher, readdirRecursive } from './FileSystem.js'
+import { IndexedDbFileSystem } from './FileSystem.js'
+import { LayeredSymbolUtil } from './LayeredSymbolUtil.js'
 import type { VersionId } from './Versions.js'
 
 export const CACHE_URI = 'file:///cache/'
@@ -22,7 +22,8 @@ export const UNSAVED_URI = `${ROOT_URI}unsaved/`
 export const PROJECTS_URI = `${ROOT_URI}projects/`
 export const DRAFTS_URI = `${ROOT_URI}drafts/`
 
-const INITIAL_DIRS = [CACHE_URI, ROOT_URI, DEPENDENCY_URI, UNSAVED_URI, PROJECTS_URI, DRAFTS_URI]
+const INITIAL_DIRS = [ROOT_URI, DEPENDENCY_URI, UNSAVED_URI, PROJECTS_URI, DRAFTS_URI]
+const BUILTIN_MCDOC_URI = `${DEPENDENCY_URI}misode/builtin.mcdoc`
 
 const builtinMcdoc = `
 use ::java::util::text::Text
@@ -48,10 +49,6 @@ export class SpyglassClient {
 	public readonly fs = SpyglassClient.FS
 	public readonly externals: core.Externals = {
 		...BrowserExternals,
-		archive: {
-			...BrowserExternals.archive,
-			decompressBall,
-		},
 		fs: SpyglassClient.FS,
 	}
 
@@ -68,30 +65,27 @@ export class SpyglassClient {
 	}
 }
 
-type ProjectFileChangeType = 'created' | 'modified' | 'deleted'
+export interface SpyglassProcessingOptions {
+	projectRoot?: string
+	dependencyUris?: readonly string[]
+}
 
 export class SpyglassService {
-	private static activeServiceId = 1
-	private readonly projectFileWatchers = new Set<(uri: string, type: ProjectFileChangeType) => void>()
+	private readonly processingContexts = new WeakMap<core.FileNode<core.AstNode>, core.ProjectData>()
 
 	private constructor (
 		public readonly version: VersionId,
 		public readonly logger: StoredLogger,
-		private readonly project: core.Project,
+		private readonly config: core.Config,
+		private readonly meta: core.MetaRegistry,
+		private readonly fs: core.FileService,
+		private readonly profilers: core.ProfilerFactory,
+		private readonly projectContext: Record<string, string>,
+		private readonly vanillaSymbols: core.SymbolTable,
 		private readonly client: SpyglassClient,
-	) {
-		project.on('fileCreated', ({ uri }) => this.projectFileChanged(uri, 'created'))
-		project.on('fileModified', ({ uri }) => this.projectFileChanged(uri, 'modified'))
-		project.on('fileDeleted', ({ uri }) => this.projectFileChanged(uri, 'deleted'))
-	}
+	) {}
 
-	private projectFileChanged(uri: string, type: ProjectFileChangeType) {
-		for (const handler of this.projectFileWatchers) {
-			handler(uri, type)
-		}
-	}
-
-	public getCheckerContext(doc?: TextDocument, errors?: core.LanguageError[]) {
+	public getCheckerContext(doc?: TextDocument, errors?: core.LanguageError[], node?: core.FileNode<core.AstNode>) {
 		if (!doc) {
 			doc = TextDocument.create('file:///unknown.json', 'json', 1, '')
 		}
@@ -99,24 +93,23 @@ export class SpyglassService {
 		if (errors) {
 			err.errors = errors
 		}
-		return core.CheckerContext.create(this.project, { doc, err })
+		const context = (node && this.processingContexts.get(node))
+			?? this.createContext(this.createSymbols(), [ROOT_URI])
+		return core.CheckerContext.create(context, { doc, err })
+	}
+
+	public async getCheckerContextForFile(uri: string, options?: SpyglassProcessingOptions) {
+		const file = await this.processFile(uri, '{}', 1, options)
+		return this.getCheckerContext(file.doc, [], file.node)
 	}
 
 	public dissectUri(uri: string) {
 		return je.binder.dissectUri(uri, this.getCheckerContext(TextDocument.create(uri, 'json', 1, '')))
 	}
 
-	public async openFile(uri: string) {
-		const content = await this.readFile(uri)
-		if (content === undefined) {
-			return undefined
-		}
-		return this.processFile(uri, content)
-	}
-
 	public async readFile(uri: string): Promise<string | undefined> {
 		try {
-			const buffer = await this.project.externals.fs.readFile(uri)
+			const buffer = await this.client.externals.fs.readFile(uri)
 			return new TextDecoder().decode(buffer)
 		} catch (e) {
 			return undefined
@@ -124,12 +117,12 @@ export class SpyglassService {
 	}
 
 	public async writeFile(uri: string, content: string) {
-		await this.project.externals.fs.writeFile(uri, content)
+		await this.client.externals.fs.writeFile(uri, content)
 	}
 
-	public async updateFile(file: core.DocAndNode, content: string) {
+	public async updateFile(file: core.DocAndNode, content: string, options?: SpyglassProcessingOptions) {
 		await this.writeFile(file.doc.uri, content)
-		return this.processFile(file.doc.uri, content, file.doc.version + 1)
+		return this.processFile(file.doc.uri, content, file.doc.version + 1, options)
 	}
 
 	public async renameFile(oldUri: string, newUri: string) {
@@ -137,35 +130,71 @@ export class SpyglassService {
 		if (content === undefined) {
 			throw new Error(`Cannot rename nonexistent file ${oldUri}`)
 		}
-		await this.project.externals.fs.writeFile(newUri, content)
-		await this.project.externals.fs.rm(oldUri)
+		await this.client.externals.fs.writeFile(newUri, content)
+		await this.client.externals.fs.rm(oldUri)
 	}
 
-	public async applyEdit(file: core.DocAndNode, edit: (node: core.FileNode<core.AstNode>) => void) {
+	public async applyEdit(file: core.DocAndNode, edit: (node: core.FileNode<core.AstNode>) => void, options?: SpyglassProcessingOptions) {
 		edit(file.node)
 		const newText = this.format(file.node, file.doc)
-		return this.updateFile(file, newText)
+		return this.updateFile(file, newText, options)
 	}
 
 	public formatNode(node: json.JsonNode, uri: string) {
-		const formatter = this.project.meta.getFormatter(node.type)
+		const formatter = this.meta.getFormatter(node.type)
 		const doc = TextDocument.create(uri, 'json', 1, '')
-		const ctx = core.FormatterContext.create(this.project, { doc, tabSize: 2, insertSpaces: true })
+		const ctx = core.FormatterContext.create(this.createContext(this.createSymbols(), [ROOT_URI]), { doc, tabSize: 2, insertSpaces: true })
 		return formatter(node, ctx)
 	}
 
-	public async processFile(uri: string, content: string, version = 1): Promise<core.DocAndNode> {
-		const extension = core.fileUtil.extname(uri) ?? '.txt'
-		const languageId = this.project.meta.getLanguageID(extension) ?? extension.slice(1)
-		const doc = TextDocument.create(uri, languageId, version, content)
-		const node = this.parse(doc)
-		await this.bind(doc, node)
-		await this.check(doc, node)
-		return { doc, node }
+	public async processFile(uri: string, content: string, version = 1, options: SpyglassProcessingOptions = {}): Promise<core.DocAndNode> {
+		const sources = await this.getSources(uri, content, options)
+		const roots = this.getRoots(options)
+		const symbols = this.createSymbols()
+		const inProgress = new Set<string>()
+		const boundNodes = new Map<string, core.DocAndNode>()
+
+		const bindSource = async (sourceUri: string): Promise<void> => {
+			if (boundNodes.has(sourceUri) || inProgress.has(sourceUri)) {
+				return
+			}
+			const source = sources.get(sourceUri)
+			if (source === undefined) {
+				return
+			}
+			inProgress.add(sourceUri)
+			try {
+				const doc = this.createDocument(sourceUri, source, sourceUri === uri ? version : 1)
+				const node = this.parse(doc, context)
+				await this.bind(doc, node, context)
+				boundNodes.set(sourceUri, { doc, node })
+			} finally {
+				inProgress.delete(sourceUri)
+			}
+		}
+
+		const context = this.createContext(symbols, roots, bindSource)
+		this.bindUris([...sources.keys()], context)
+		for (const sourceUri of [...sources.keys()].sort(this.meta.uriSorter)) {
+			await bindSource(sourceUri)
+		}
+		const current = boundNodes.get(uri)
+		if (!current) {
+			throw new Error(`Cannot process unsupported file ${uri}`)
+		}
+		await this.check(current.doc, current.node, context)
+		this.processingContexts.set(current.node, context)
+		return current
 	}
 
-	private parse(doc: TextDocument): core.FileNode<core.AstNode> {
-		const ctx = core.ParserContext.create(this.project, { doc })
+	private createDocument(uri: string, content: string, version: number) {
+		const extension = core.fileUtil.extname(uri) ?? '.txt'
+		const languageId = this.meta.getLanguageID(extension) ?? extension.slice(1)
+		return TextDocument.create(uri, languageId, version, content)
+	}
+
+	private parse(doc: TextDocument, context: core.ProjectData): core.FileNode<core.AstNode> {
+		const ctx = core.ParserContext.create(context, { doc })
 		const parser = ctx.meta.getParserForLanguageId(ctx.doc.languageId)
 		if (!parser) {
 			return {
@@ -179,42 +208,40 @@ export class SpyglassService {
 		return core.file(parser)(new core.Source(doc.getText()), ctx)
 	}
 
-	private async bind(doc: TextDocument, node: core.FileNode<core.AstNode>) {
-		const binder = this.project.meta.getBinder(node.type)
-		const ctx = core.BinderContext.create(this.project, { doc })
-		ctx.symbols.clear({ contributor: 'binder', uri: doc.uri })
+	private async bind(doc: TextDocument, node: core.FileNode<core.AstNode>, context: core.ProjectData) {
+		const binder = this.meta.getBinder(node.type)
+		const ctx = core.BinderContext.create(context, { doc })
 		await ctx.symbols.contributeAsAsync('binder', async () => {
 			await binder(core.StateProxy.create(node), ctx)
 			node.binderErrors = ctx.err.dump()
 		})
 	}
 
-	private async check(doc: TextDocument, node: core.FileNode<core.AstNode>) {
-		const checker = this.project.meta.getChecker(node.type)
-		const ctx = core.CheckerContext.create(this.project, { doc })
-		ctx.symbols.clear({ contributor: 'checker', uri: doc.uri })
+	private async check(doc: TextDocument, node: core.FileNode<core.AstNode>, context: core.ProjectData) {
+		const checker = this.meta.getChecker(node.type)
+		const ctx = core.CheckerContext.create(context, { doc })
 		await ctx.symbols.contributeAsAsync('checker', async () => {
 			await checker(core.StateProxy.create(node), ctx)
 			node.checkerErrors = ctx.err.dump()
-			this.lint(doc, node)
+			this.lint(doc, node, context)
 		})
 	}
 
-	private lint(doc: TextDocument, node: core.FileNode<core.AstNode>) {
+	private lint(doc: TextDocument, node: core.FileNode<core.AstNode>, context: core.ProjectData) {
 		const errors: core.LanguageError[] = []
-		for (const [ruleName, rawValue] of Object.entries(this.project.config.lint)) {
+		for (const [ruleName, rawValue] of Object.entries(this.config.lint)) {
 			const result = core.LinterConfigValue.destruct(rawValue)
 			if (!result) {
 				continue
 			}
 			const { ruleSeverity, ruleValue } = result
-			const { configValidator, linter, nodePredicate } = this.project.meta.getLinter(ruleName)
+			const { configValidator, linter, nodePredicate } = this.meta.getLinter(ruleName)
 			if (!configValidator(ruleName, ruleValue, this.logger)) {
 				continue
 			}
-			const ctx = core.LinterContext.create(this.project, {
+			const ctx = core.LinterContext.create(context, {
 				doc,
-				err: new core.LinterErrorReporter(ruleName, ruleSeverity, this.project.ctx['errorSource']),
+				err: new core.LinterErrorReporter(ruleName, ruleSeverity, this.projectContext['errorSource']),
 				ruleName,
 				ruleValue,
 			})
@@ -229,9 +256,72 @@ export class SpyglassService {
 	}
 
 	private format(node: core.FileNode<core.AstNode>, doc: TextDocument) {
-		const formatter = this.project.meta.getFormatter(node.type)
-		const ctx = core.FormatterContext.create(this.project, { doc, tabSize: 2, insertSpaces: true })
+		const formatter = this.meta.getFormatter(node.type)
+		const context = this.processingContexts.get(node)
+			?? this.createContext(this.createSymbols(), [ROOT_URI])
+		const ctx = core.FormatterContext.create(context, { doc, tabSize: 2, insertSpaces: true })
 		return formatter(node, ctx)
+	}
+
+	private createSymbols() {
+		return new LayeredSymbolUtil(this.vanillaSymbols)
+	}
+
+	private createContext(
+		symbols: core.SymbolUtil,
+		roots: core.RootUriString[],
+		ensureBindingStarted: (uri: string) => Promise<void> = async () => {},
+	): core.ProjectData {
+		return {
+			cacheRoot: CACHE_URI,
+			config: this.config,
+			ensureBindingStarted,
+			externals: this.client.externals,
+			fs: this.fs,
+			isDebugging: false,
+			logger: this.logger,
+			meta: this.meta,
+			profilers: this.profilers,
+			projectRoots: roots,
+			roots,
+			symbols,
+			ctx: this.projectContext,
+		}
+	}
+
+	private bindUris(uris: string[], context: core.ProjectData) {
+		const ctx = core.UriBinderContext.create(context)
+		ctx.symbols.contributeAs('uri_binder', () => {
+			for (const binder of this.meta.uriBinders) {
+				binder(uris, ctx)
+			}
+		})
+	}
+
+	private async getSources(uri: string, content: string, options: SpyglassProcessingOptions) {
+		const sources = new Map<string, string>([[BUILTIN_MCDOC_URI, builtinMcdoc]])
+		for (const dependencyUri of options.dependencyUris ?? []) {
+			const dependency = await this.readFile(dependencyUri)
+			if (dependency === undefined) {
+				throw new Error(`Cannot read Spyglass dependency ${dependencyUri}`)
+			}
+			sources.set(dependencyUri, dependency)
+		}
+		if (options.projectRoot) {
+			for (const projectUri of await this.client.fs.listFiles(options.projectRoot)) {
+				const source = await this.readFile(projectUri)
+				if (source !== undefined) {
+					sources.set(projectUri, source)
+				}
+			}
+		}
+		sources.set(uri, content)
+		return sources
+	}
+
+	private getRoots(options: SpyglassProcessingOptions): core.RootUriString[] {
+		return [...new Set([options.projectRoot, DEPENDENCY_URI, ROOT_URI].filter((root): root is core.RootUriString => root !== undefined))]
+			.sort((a, b) => b.length - a.length)
 	}
 
 	public getUnsavedFileUri(gen: ConfigGenerator) {
@@ -245,135 +335,76 @@ export class SpyglassService {
 		return `${UNSAVED_URI}${pack}/draft/${genPath(gen, this.version)}/draft${gen.ext ?? '.json'}`
 	}
 
-	public watchTree(prefix: string, handler: (uris: string[]) => void) {
-		const root = core.fileUtil.ensureEndingSlash(prefix)
-		let active = true
-		let hasPendingTask = false
-		let treeWatcherTask = Promise.resolve()
-		const unwatch = this.watchProjectFiles((uri, type) => {
-			if ((type !== 'created' && type !== 'deleted') || !uri.startsWith(root)) {
-				return
-			}
-			hasPendingTask = true
-			treeWatcherTask = treeWatcherTask.finally(async () => {
-				if (!active || !hasPendingTask) {
-					return
-				}
-				hasPendingTask = false
-				await new Promise(res => setTimeout(res, 5))
-				if (active) {
-					handler(await readdirRecursive(this.client.fs, root))
-				}
-			})
-		})
-		return () => {
-			active = false
-			unwatch()
-		}
-	}
-
-	public watchProjectFiles(handler: (uri: string, type: ProjectFileChangeType) => void) {
-		this.projectFileWatchers.add(handler)
-		return () => {
-			this.projectFileWatchers.delete(handler)
-		}
-	}
-
-	public async close() {
-		this.projectFileWatchers.clear()
-		await this.project.close()
-	}
-
 	public static async create(versionId: VersionId, client: SpyglassClient) {
-		SpyglassService.activeServiceId += 1
-		const currentServiceId = SpyglassService.activeServiceId
 		await Promise.allSettled(INITIAL_DIRS.map(async uri => client.externals.fs.mkdir(uri)))
 		const version = siteConfig.versions.find(v => v.id === versionId)!
 		const logger = new StoredLogger(console)
-		const project = new core.Project({
-			cacheRoot: CACHE_URI,
-			projectRoots: [ROOT_URI],
-			externals: client.externals,
-			defaultConfig: core.ConfigService.merge(core.VanillaConfig, {
-				env: {
-					gameVersion: version.dynamic ? version.id : version.ref,
-					dependencies: ['@misode-mcdoc'],
-					customResources: {
-						text_component: {
-							category: 'text_component',
-						},
-						world: {
-							category: 'world',
-						},
-						...Object.fromEntries(siteConfig.generators.filter(gen => gen.dependency).map(gen =>
-							[gen.path ?? gen.id, {
-								category: gen.id,
-								pack: gen.tags?.includes('assets') ? 'assets' : 'data',
-							}]
-						)),
+		const config = core.ConfigService.merge(core.VanillaConfig, {
+			env: {
+				gameVersion: version.dynamic ? version.id : version.ref,
+				dependencies: [],
+				customResources: {
+					text_component: {
+						category: 'text_component',
 					},
+					world: {
+						category: 'world',
+					},
+					...Object.fromEntries(siteConfig.generators.filter(gen => gen.dependency).map(gen =>
+						[gen.path ?? gen.id, {
+							category: gen.id,
+							pack: gen.tags?.includes('assets') ? 'assets' : 'data',
+						}]
+					)),
 				},
-				lint: {
-					idOmitDefaultNamespace: false,
-					undeclaredSymbol: [
-						{
-							if: { category: ['bossbar', 'objective', 'team', 'shader'] },
-							then: { declare: 'block' },
-						},
-						...core.VanillaConfig.lint.undeclaredSymbol as any[],
-					],
-				},
-			}),
-			initializers: [mcdoc.initialize, initialize],
-			logger,
-			profilers: new core.ProfilerFactory(logger, [
-				'cache#load',
-				'cache#save',
-				'project#init',
-				'project#ready',
-				'project#ready#bind',
-			]),
+			},
+			lint: {
+				idOmitDefaultNamespace: false,
+				undeclaredSymbol: [
+					{
+						if: { category: ['bossbar', 'objective', 'team', 'shader'] },
+						then: { declare: 'block' },
+					},
+					...core.VanillaConfig.lint.undeclaredSymbol as any[],
+				],
+			},
 		})
-		await project.init()
-		const projectRootsWatcher = new IndexedDbProjectRootsWatcher(client.fs, [PROJECTS_URI, DRAFTS_URI, UNSAVED_URI])
-		try {
-			await project.ready({ projectRootsWatcher })
-		} catch (e) {
-			await projectRootsWatcher.close()
-			throw e
+		const meta = new core.MetaRegistry()
+		const fs = core.FileService.create(client.externals, CACHE_URI)
+		const profilers = core.ProfilerFactory.noop()
+		const initializerContext: core.ProjectInitializerContext = {
+			cacheRoot: CACHE_URI,
+			config,
+			externals: client.externals,
+			isDebugging: false,
+			logger,
+			meta,
+			projectRoots: [ROOT_URI],
 		}
-		setTimeout(() => {
-			if (currentServiceId === SpyglassService.activeServiceId) {
-				project.cacheService.save()
-			} else {
-				logger.info('[SpyglassService] Skipped saving the cache because another service is active')
-			}
-		}, 10_000)
-		return new SpyglassService(versionId, logger, project, client)
+		mcdoc.initialize(initializerContext)
+		const projectContext = await initialize(initializerContext) ?? {}
+		const symbols = new core.SymbolUtil({})
+		for (const [id, { registrar }] of meta.symbolRegistrars) {
+			symbols.contributeAs(`symbol_registrar/${id}`, () => {
+				registrar(symbols, { logger })
+			})
+		}
+		return new SpyglassService(
+			versionId,
+			logger,
+			config,
+			meta,
+			fs,
+			profilers,
+			projectContext,
+			symbols.global,
+			client,
+		)
 	}
 }
 
-async function decompressBall(buffer: Uint8Array, options?: { stripLevel?: number }): Promise<core.DecompressedFile[]> {
-	const reader = new zip.ZipReader(new zip.BlobReader(new Blob([buffer])))
-	const entries = await reader.getEntries()
-	return await Promise.all(entries.map(async e => {
-		const data = e.directory ? undefined : (await e.getData?.(new zip.Uint8ArrayWriter()))
-		const path = options?.stripLevel === 1 ? e.filename.substring(e.filename.indexOf('/') + 1) : e.filename
-		const type = e.directory ? 'dir' : 'file'
-		return { data, path, mtime: '', type, mode: 0 }
-	}))
-}
-
-async function compressBall(files: [string, string][]): Promise<Uint8Array> {
-	const writer = new zip.ZipWriter(new zip.Uint8ArrayWriter())
-	await Promise.all(files.map(async ([name, data]) => {
-		await writer.add(name, new zip.TextReader(data))
-	}))
-	return await writer.close()
-}
-
 const initialize: core.ProjectInitializer = async (ctx) => {
-	const { config, logger, meta, externals, cacheRoot } = ctx
+	const { config, logger, meta } = ctx
 
 	try {
 		const vanillaMcdoc = await fetchVanillaMcdoc()
@@ -383,18 +414,6 @@ const initialize: core.ProjectInitializer = async (ctx) => {
 		})
 	} catch (e) {
 		logger.error(`Failed to register vanilla-mcdoc: ${e}`)
-		throw e
-	}
-
-	try {
-		meta.registerDependencyProvider('@misode-mcdoc', async () => {
-			const uri: string = new core.Uri('downloads/misode-mcdoc.tar.gz', cacheRoot).toString()
-			const buffer = await compressBall([['builtin.mcdoc', builtinMcdoc]])
-			await core.fileUtil.writeFile(externals, uri, buffer)
-			return { type: 'tarball-file', uri }
-		})
-	} catch (e) {
-		logger.error(`Failed to register misode-mcdoc: ${e}`)
 		throw e
 	}
 

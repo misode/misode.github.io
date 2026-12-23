@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { createContext } from 'preact'
-import { useContext, useEffect, useState } from 'preact/hooks'
+import { useContext, useState } from 'preact/hooks'
 import { useAsync } from '../hooks/useAsync.js'
 import type { SpyglassService } from '../services/Spyglass.js'
 import { SpyglassClient } from '../services/Spyglass.js'
@@ -22,20 +22,6 @@ export function useSpyglass(): SpyglassContext {
 	return ctx
 }
 
-export function useProjectFileRevision() {
-	const { service } = useSpyglass()
-	const [revision, setRevision] = useState(0)
-
-	useEffect(() => {
-		if (!service) {
-			return
-		}
-		return service.watchProjectFiles(() => setRevision(value => value + 1))
-	}, [service])
-
-	return revision
-}
-
 export function SpyglassProvider({ children }: { children: ComponentChildren }) {
 	const { version } = useVersion()
 	const [client] = useState(new SpyglassClient())
@@ -43,17 +29,6 @@ export function SpyglassProvider({ children }: { children: ComponentChildren }) 
 	const { value: service, loading: serviceLoading } = useAsync(() => {
 		return client.createService(version)
 	}, [client, version])
-
-	useEffect(() => {
-		if (!service) {
-			return
-		}
-		return () => {
-			service.close().catch(error => {
-				console.error('[SpyglassProvider] Failed to close service', error)
-			})
-		}
-	}, [service])
 
 	const value: SpyglassContext = {
 		client,

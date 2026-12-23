@@ -21,7 +21,7 @@ export function FileCreation({ file, gen, method }: Props) {
 	const { locale } = useLocale()
 	const { version } = useVersion()
 	const { hideModal } = useModal()
-	const { project } = useProject()
+	const { project, notifyProjectFilesChanged } = useProject()
 	const { client } = useSpyglass()
 
 	const [fileId, setFileId] = useState(gen.id === 'pack_mcmeta' ? 'pack' : gen.id === 'sounds' ? 'sounds' : '')
@@ -52,12 +52,13 @@ export function FileCreation({ file, gen, method }: Props) {
 		const text = file.doc.getText()
 		const save = async () => {
 			await client.writeProjectFile(projectRoot, uri, text)
+			notifyProjectFilesChanged()
 			hideModal()
 		}
 		save().catch((e) => {
 			setError(message(e))
 		})
-	}, [version, project, client, fileId ])
+	}, [version, project, client, fileId, notifyProjectFilesChanged])
 
 	return <Modal class="file-modal">
 		<p>{locale('project.save_current_file')}</p>

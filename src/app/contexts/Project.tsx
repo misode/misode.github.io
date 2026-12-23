@@ -52,7 +52,9 @@ interface ProjectContext {
 	projects: ProjectMeta[],
 	project: ProjectMeta | undefined,
 	projectUri: string | undefined,
+	projectFileRevision: number,
 	setProjectUri: (uri: string | undefined) => void,
+	notifyProjectFilesChanged: () => void,
 	createProject: (project: ProjectMeta) => void,
 	deleteProject: (name: string) => void,
 	changeProject: (name: string) => void,
@@ -121,6 +123,10 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 	}, [projects, openProject])
 
 	const [projectUri, setProjectUri] = useState<string>()
+	const [projectFileRevision, setProjectFileRevision] = useState(0)
+	const notifyProjectFilesChanged = useCallback(() => {
+		setProjectFileRevision(value => value + 1)
+	}, [])
 
 	const changeProjects = useCallback((projects: ProjectMeta[]) => {
 		Store.setProjects(projects)
@@ -156,7 +162,9 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 		projects,
 		project,
 		projectUri,
+		projectFileRevision,
 		setProjectUri,
+		notifyProjectFilesChanged,
 		createProject,
 		changeProject,
 		deleteProject,

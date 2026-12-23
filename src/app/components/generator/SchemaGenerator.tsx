@@ -5,7 +5,7 @@ import type { Method } from '../../Analytics.js'
 import { Analytics } from '../../Analytics.js'
 import type { ConfigGenerator } from '../../Config.js'
 import config from '../../Config.js'
-import { DRAFT_PROJECT, useLocale, useProject, useVersion } from '../../contexts/index.js'
+import { DRAFT_PROJECT, getProjectRoot, useLocale, useProject, useVersion } from '../../contexts/index.js'
 import { useModal } from '../../contexts/Modal.jsx'
 import { useSpyglass } from '../../contexts/Spyglass.jsx'
 import { AsyncCancel, useActiveTimeout, useAsync, useLocalStorage, useSearchParam } from '../../hooks/index.js'
@@ -30,7 +30,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	const { version, changeVersion, changeTargetVersion } = useVersion()
 	const { service, serviceLoading } = useSpyglass()
 	const { showModal } = useModal()
-	const { project, projectUri, setProjectUri, updateProject } = useProject()
+	const { project, projectUri, setProjectUri, updateProject, notifyProjectFilesChanged } = useProject()
 	const [error, setError] = useState<Error | string | null>(null)
 	const [errorBoundary, errorRetry] = useErrorBoundary()
 	if (errorBoundary) {
@@ -62,6 +62,12 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 
 	const [currentPreset, setCurrentPreset] = useSearchParam('preset')
 	const [sharedSnippetId, setSharedSnippetId] = useSearchParam(SHARE_KEY)
+	const dependencyUri = gen.dependency ? `${DEPENDENCY_URI}${gen.dependency}.mcdoc` : undefined
+	const processingOptions = useMemo(() => ({
+		projectRoot: project ? getProjectRoot(project) : undefined,
+		dependencyUris: dependencyUri ? [dependencyUri] : undefined,
+	}), [project, dependencyUri])
+
 	const { value: loadedFile, loading: docLoading, error: docError } = useAsync(async () => {
 		let text: string | undefined = undefined
 		if (currentPreset && sharedSnippetId) {
@@ -101,26 +107,27 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		// Right now if you do this, the mcdoc breaks when switching back to the dependency later
 		if (gen.dependency) {
 			const dependency = await fetchDependencyMcdoc(gen.dependency)
-			const dependencyUri = `${DEPENDENCY_URI}${gen.dependency}.mcdoc`
-			await service.writeFile(dependencyUri, dependency)
+			await service.writeFile(dependencyUri!, dependency)
 		}
 		if (text !== undefined) {
 			await service.writeFile(uri, text)
 		} else {
 			text = await service.readFile(uri)
 			if (text === undefined) {
-				const node = getRootDefault(gen.id, service.getCheckerContext())
+				const checkerContext = await service.getCheckerContextForFile(uri, processingOptions)
+				const node = getRootDefault(gen.id, checkerContext)
 				text = service.formatNode(node, uri)
 				await service.writeFile(uri, text)
 			}
 		}
-		const docAndNode = await service.processFile(uri, text)
+		const docAndNode = await service.processFile(uri, text, 1, processingOptions)
 		Analytics.setGenerator(gen.id)
 		return { service, file: docAndNode }
-	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri])
+	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri, processingOptions])
 
 	const [file, setFile] = useState<DocAndNode>()
 	const fileRef = useRef<DocAndNode>()
+	const fileServiceRef = useRef<typeof service>()
 	const undoStack = useRef<string[]>([])
 	const redoStack = useRef<string[]>([])
 	const editQueue = useRef(Promise.resolve())
@@ -134,8 +141,20 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		if (!loadedFile) {
 			return
 		}
-		undoStack.current = []
-		redoStack.current = []
+		const current = fileRef.current
+		const sameDocument = fileServiceRef.current === loadedFile.service
+			&& current?.doc.uri === loadedFile.file.doc.uri
+		if (sameDocument && current.doc.getText() === loadedFile.file.doc.getText()) {
+			return
+		}
+		if (sameDocument) {
+			undoStack.current.push(current.doc.getText())
+			redoStack.current = []
+		} else {
+			undoStack.current = []
+			redoStack.current = []
+		}
+		fileServiceRef.current = loadedFile.service
 		acceptFile(loadedFile.file)
 	}, [loadedFile, acceptFile])
 
@@ -154,6 +173,17 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		setError(null)
 	}, [setCurrentPreset, setSharedSnippetId])
 
+	const acceptUpdatedFile = useCallback((previousFile: DocAndNode, updatedFile: DocAndNode) => {
+		if (fileRef.current?.doc.uri !== previousFile.doc.uri) {
+			return
+		}
+		acceptFile(updatedFile)
+		if (processingOptions.projectRoot && previousFile.doc.uri.startsWith(processingOptions.projectRoot)) {
+			notifyProjectFilesChanged()
+		}
+		contentChanged()
+	}, [acceptFile, processingOptions, notifyProjectFilesChanged, contentChanged])
+
 	const replaceText = useCallback((text: string, history: 'push' | 'undo' | 'redo' = 'push') => {
 		const task = editQueue.current.then(async () => {
 			const current = fileRef.current
@@ -169,15 +199,12 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			} else {
 				undoStack.current.push(previousText)
 			}
-			const updated = await service.updateFile(current, text)
-			if (fileRef.current?.doc.uri === current.doc.uri) {
-				acceptFile(updated)
-				contentChanged()
-			}
+			const updated = await service.updateFile(current, text, processingOptions)
+			acceptUpdatedFile(current, updated)
 		})
 		editQueue.current = task.catch(() => {})
 		return task
-	}, [service, uri, acceptFile, contentChanged])
+	}, [service, uri, processingOptions, acceptUpdatedFile])
 
 	const applyEdit = useCallback((edit: (node: FileNode<AstNode>) => void) => {
 		const task = editQueue.current.then(async () => {
@@ -187,22 +214,20 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			}
 			undoStack.current.push(current.doc.getText())
 			redoStack.current = []
-			const updated = await service.applyEdit(current, edit)
-			if (fileRef.current?.doc.uri === current.doc.uri) {
-				acceptFile(updated)
-				contentChanged()
-			}
+			const updated = await service.applyEdit(current, edit, processingOptions)
+			acceptUpdatedFile(current, updated)
 		})
 		editQueue.current = task.catch(() => {})
 		task.catch(e => setError(e instanceof Error ? e : String(e)))
-	}, [service, uri, acceptFile, contentChanged])
+	}, [service, uri, processingOptions, acceptUpdatedFile])
 
 	const reset = async () => {
 		if (!service || !uri) {
 			return
 		}
 		Analytics.resetGenerator(gen.id, 1, 'menu')
-		const node = getRootDefault(gen.id, service.getCheckerContext())
+		const checkerContext = await service.getCheckerContextForFile(uri, processingOptions)
+		const node = getRootDefault(gen.id, checkerContext)
 		const newText = service.formatNode(node, uri)
 		await replaceText(newText)
 	}
@@ -447,12 +472,13 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	const newEmptyFile = useCallback(async () => {
 		if (service) {
 			const unsavedUri = service.getUnsavedFileUri(gen)
-			const node = getRootDefault(gen.id, service.getCheckerContext())
+			const checkerContext = await service.getCheckerContextForFile(unsavedUri, processingOptions)
+			const node = getRootDefault(gen.id, checkerContext)
 			const text = service.formatNode(node, unsavedUri)
 			await service.writeFile(unsavedUri, text)
 		}
 		setProjectUri(undefined)
-	}, [gen, service, showModal])
+	}, [gen, service, showModal, processingOptions])
 
 	const copySpyglassLogs = useCallback(() => {
 		const spyglassLogs = service?.logger.logs

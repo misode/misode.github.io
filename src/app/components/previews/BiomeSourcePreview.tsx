@@ -1,7 +1,6 @@
 import { mat3 } from 'gl-matrix'
 import { useCallback, useRef, useState } from 'preact/hooks'
 import { getWorldgenProjectData, useLocale, useProject, useStore, useVersion } from '../../contexts/index.js'
-import { useProjectFileRevision } from '../../contexts/Spyglass.jsx'
 import { useAsync } from '../../hooks/index.js'
 import type { Color } from '../../Utils.js'
 import { hexToRgb, iterateWorld2D, randomSeed, safeJsonParse, stringToColor } from '../../Utils.js'
@@ -17,9 +16,8 @@ const DETAIL_SCALE = 2
 export const BiomeSourcePreview = ({ docAndNode, shown }: PreviewProps) => {
 	const { locale } = useLocale()
 	const { version } = useVersion()
-	const { project } = useProject()
+	const { project, projectFileRevision } = useProject()
 	const { biomeColors } = useStore()
-	const projectFileRevision = useProjectFileRevision()
 	const [seed, setSeed] = useState(randomSeed())
 	const [yOffset, setYOffset] = useState(64)
 	const [focused, setFocused] = useState<string[]>([])

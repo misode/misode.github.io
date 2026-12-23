@@ -13,7 +13,7 @@ import { Modal } from '../Modal.js'
 export function ProjectCreation() {
 	const { locale } = useLocale()
 	const { hideModal } = useModal()
-	const { projects, createProject, changeProject } = useProject()
+	const { projects, createProject, changeProject, notifyProjectFilesChanged } = useProject()
 	const { client } = useSpyglass()
 
 	const [name, setName] = useState('')
@@ -45,6 +45,7 @@ export function ProjectCreation() {
 					const path = entry[0].startsWith('/') ? entry[0].slice(1) : entry[0]
 					return client.fs.writeFile(rootUri + path, entry[1])
 				}))
+				notifyProjectFilesChanged()
 				hideModal()
 			}).catch((e) => {
 				// TODO: handle errors
@@ -54,7 +55,7 @@ export function ProjectCreation() {
 		} else {
 			hideModal()
 		}
-	}, [createProject, changeProject, client, version, name, namespace, file])
+	}, [createProject, changeProject, client, version, name, namespace, file, notifyProjectFilesChanged])
 
 	const invalidName = useMemo(() => {
 		return projects.map(p => p.name.trim().toLowerCase()).includes(name.trim().toLowerCase())
