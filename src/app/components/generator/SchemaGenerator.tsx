@@ -1,13 +1,13 @@
-import type { DocAndNode } from '@spyglassmc/core'
+import type { AstNode, DocAndNode, FileNode } from '@spyglassmc/core'
 import { route } from 'preact-router'
 import { useCallback, useEffect, useErrorBoundary, useMemo, useRef, useState } from 'preact/hooks'
 import type { Method } from '../../Analytics.js'
 import { Analytics } from '../../Analytics.js'
 import type { ConfigGenerator } from '../../Config.js'
 import config from '../../Config.js'
-import { DRAFT_PROJECT, useLocale, useProject, useVersion } from '../../contexts/index.js'
+import { DRAFT_PROJECT, getProjectRoot, useLocale, useProject, useVersion } from '../../contexts/index.js'
 import { useModal } from '../../contexts/Modal.jsx'
-import { useSpyglass, watchSpyglassUri } from '../../contexts/Spyglass.jsx'
+import { useSpyglass } from '../../contexts/Spyglass.jsx'
 import { AsyncCancel, useActiveTimeout, useAsync, useLocalStorage, useSearchParam } from '../../hooks/index.js'
 import type { VersionId } from '../../services/index.js'
 import { checkVersion, fetchDependencyMcdoc, fetchPreset, fetchRegistries, getSnippet, shareSnippet } from '../../services/index.js'
@@ -25,12 +25,13 @@ interface Props {
 	gen: ConfigGenerator
 	allowedVersions: VersionId[],
 }
+
 export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	const { locale } = useLocale()
 	const { version, changeVersion, changeTargetVersion } = useVersion()
 	const { service, serviceLoading } = useSpyglass()
 	const { showModal } = useModal()
-	const { project, projectUri, setProjectUri, updateProject } = useProject()
+	const { project, projectUri, setProjectUri, updateProject, notifyProjectFilesChanged, fileHistories } = useProject()
 	const [error, setError] = useState<Error | string | null>(null)
 	const [errorBoundary, errorRetry] = useErrorBoundary()
 	if (errorBoundary) {
@@ -62,9 +63,18 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 
 	const [currentPreset, setCurrentPreset] = useSearchParam('preset')
 	const [sharedSnippetId, setSharedSnippetId] = useSearchParam(SHARE_KEY)
-	const ignoreChange = useRef(false)
+	const dependencyUri = gen.dependency ? `${DEPENDENCY_URI}${gen.dependency}.mcdoc` : undefined
+	const processingOptions = useMemo(() => ({
+		projectRoot: project ? getProjectRoot(project) : undefined,
+		dependencyUris: dependencyUri ? [dependencyUri] : undefined,
+	}), [project, dependencyUri])
 
-	const { value: docAndNode, loading: docLoading, error: docError } = useAsync(async () => {
+	const [file, setFile] = useState<DocAndNode>()
+	const fileRef = useRef<DocAndNode>()
+	const fileServiceRef = useRef<typeof service>()
+	const editQueue = useRef(Promise.resolve())
+
+	const { value: loadedFile, loading: docLoading, error: docError } = useAsync(async () => {
 		let text: string | undefined = undefined
 		if (currentPreset && sharedSnippetId) {
 			setSharedSnippetId(undefined)
@@ -99,64 +109,131 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		if (!service || !uri) {
 			return AsyncCancel
 		}
-		// TODO: clear the dependencies that are not used
-		// Right now if you do this, the mcdoc breaks when switching back to the dependency later
-		if (gen.dependency) {
+		if (gen.dependency && dependencyUri) {
 			const dependency = await fetchDependencyMcdoc(gen.dependency)
-			const dependencyUri = `${DEPENDENCY_URI}${gen.dependency}.mcdoc`
 			await service.writeFile(dependencyUri, dependency)
 		}
+		const current = fileRef.current
+		const previousText = text !== undefined && current?.doc.uri === uri
+			? current.doc.getText()
+			: await service.readFile(uri)
+		const replacedText = text !== undefined && text !== previousText ? previousText : undefined
 		if (text !== undefined) {
-			ignoreChange.current = true
-			try {
-				await service.writeFile(uri, text)
-			} finally {
-				ignoreChange.current = false
-			}
+			await service.writeFile(uri, text)
 		} else {
-			text = await service.readFile(uri)
+			text = previousText
 			if (text === undefined) {
-				const node = getRootDefault(gen.id, service.getCheckerContext())
+				const checkerContext = await service.getCheckerContextForFile(uri, processingOptions)
+				const node = getRootDefault(gen.id, checkerContext)
 				text = service.formatNode(node, uri)
 				await service.writeFile(uri, text)
 			}
 		}
-		ignoreChange.current = true
-		let docAndNode: DocAndNode | undefined
-		try {
-			docAndNode = await service.openFile(uri)
-		} finally {
-			ignoreChange.current = false
-		}
+		const docAndNode = await service.processFile(uri, text, 1, processingOptions)
 		Analytics.setGenerator(gen.id)
-		return { service, uri, docAndNode }
-	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri])
+		return { service, file: docAndNode, replacedText }
+	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri, processingOptions])
 
-	const activeDocAndNode = !serviceLoading
+	const acceptFile = useCallback((nextFile: DocAndNode) => {
+		fileRef.current = nextFile
+		setFile(nextFile)
+	}, [])
+
+	useEffect(() => {
+		if (!loadedFile) {
+			return
+		}
+		const { file, replacedText } = loadedFile
+		const history = fileHistories.get(file.doc.uri)
+		if (!history) {
+			fileHistories.set(file.doc.uri, { undo: [], redo: [] })
+		} else if (replacedText !== undefined) {
+			const current = fileRef.current
+			const previousText = current?.doc.uri === file.doc.uri ? current.doc.getText() : replacedText
+			if (previousText !== file.doc.getText()) {
+				history.undo.push(previousText)
+				history.redo.length = 0
+			}
+		}
+		fileServiceRef.current = loadedFile.service
+		acceptFile(file)
+	}, [loadedFile, acceptFile, fileHistories])
+
+	const activeFile = !serviceLoading
 		&& service?.version === version
 		&& !docLoading
-		&& docAndNode?.service === service
-		&& docAndNode.uri === uri
-		? docAndNode.docAndNode
+		&& loadedFile?.service === service
+		&& file?.doc.uri === uri
+		? file
 		: undefined
-	const { doc } = activeDocAndNode ?? {}
+	const { doc } = activeFile ?? {}
 
-	watchSpyglassUri(uri, () => {
-		if (!ignoreChange.current && !docLoading) {
-			setCurrentPreset(undefined, true)
-			setSharedSnippetId(undefined, true)
-			setError(null)
-		}
-	}, [])
+	const contentChanged = useCallback(() => {
+		setCurrentPreset(undefined, true)
+		setSharedSnippetId(undefined, true)
+		setError(null)
+	}, [setCurrentPreset, setSharedSnippetId])
+
+	const editFile = useCallback((edit: { text: string } | { mutate: (node: FileNode<AstNode>) => void } | { history: 'undo' | 'redo' }) => {
+		const task = editQueue.current.then(async () => {
+			const current = fileRef.current
+			if (!service || !uri || current?.doc.uri !== uri || fileServiceRef.current !== service) {
+				return
+			}
+			const history = fileHistories.get(uri)
+			if (!history) {
+				throw new Error(`Missing edit history for ${uri}`)
+			}
+			const previousText = current.doc.getText()
+			const direction = 'history' in edit ? edit.history : undefined
+			let text: string | undefined
+			if ('text' in edit) {
+				text = edit.text
+			} else if ('mutate' in edit) {
+				edit.mutate(current.node)
+				text = service.formatFile(current)
+			} else {
+				text = history[edit.history].at(-1)
+			}
+			if (text === undefined || text === previousText) {
+				return
+			}
+
+			const updated = await service.updateFile(current, text, processingOptions)
+
+			if (direction) {
+				history[direction].pop()
+				history[direction === 'undo' ? 'redo' : 'undo'].push(previousText)
+			} else {
+				history.undo.push(previousText)
+				history.redo.length = 0
+			}
+			if (processingOptions.projectRoot && uri.startsWith(processingOptions.projectRoot)) {
+				notifyProjectFilesChanged()
+			}
+			if (fileRef.current === current && fileServiceRef.current === service) {
+				acceptFile(updated)
+				contentChanged()
+			}
+		})
+		editQueue.current = task.catch(e => setError(e instanceof Error ? e : String(e)))
+		return editQueue.current
+	}, [service, uri, processingOptions, notifyProjectFilesChanged, acceptFile, contentChanged, fileHistories])
+
+	const replaceText = useCallback((text: string) => editFile({ text }), [editFile])
+	const applyEdit = useCallback((mutate: (node: FileNode<AstNode>) => void) => {
+		void editFile({ mutate })
+	}, [editFile])
 
 	const reset = async () => {
 		if (!service || !uri) {
 			return
 		}
 		Analytics.resetGenerator(gen.id, 1, 'menu')
-		const node = getRootDefault(gen.id, service.getCheckerContext())
+		const checkerContext = await service.getCheckerContextForFile(uri, processingOptions)
+		const node = getRootDefault(gen.id, checkerContext)
 		const newText = service.formatNode(node, uri)
-		await service.writeFile(uri, newText)
+		await replaceText(newText)
 	}
 	const undo = async (e: MouseEvent) => {
 		e.stopPropagation()
@@ -164,7 +241,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			return
 		}
 		Analytics.undoGenerator(gen.id, 1, 'menu')
-		await service.undoEdit(uri)
+		await editFile({ history: 'undo' })
 	}
 	const redo = async (e: MouseEvent) => {
 		e.stopPropagation()
@@ -172,15 +249,15 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			return
 		}
 		Analytics.redoGenerator(gen.id, 1, 'menu')
-		await service?.redoEdit(uri)
+		await editFile({ history: 'redo' })
 	}
 
 	const saveFile = useCallback((method: Method) => {
-		if (!activeDocAndNode) {
+		if (!activeFile) {
 			return
 		}
-		showModal(() => <FileCreation gen={gen} docAndNode={activeDocAndNode} method={method} />)
-	}, [showModal, gen, activeDocAndNode])
+		showModal(() => <FileCreation gen={gen} file={activeFile} method={method} />)
+	}, [showModal, gen, activeFile])
 
 	useEffect(() => {
 		const onKeyDown = async (e: KeyboardEvent) => {
@@ -190,11 +267,11 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			if (e.ctrlKey && e.key === 'z') {
 				e.preventDefault()
 				Analytics.undoGenerator(gen.id, 1, 'hotkey')
-				await service.undoEdit(uri)
+				await editFile({ history: 'undo' })
 			} else if (e.ctrlKey && e.key === 'y') {
 				e.preventDefault()
 				Analytics.redoGenerator(gen.id, 1, 'hotkey')
-				await service.redoEdit(uri)
+				await editFile({ history: 'redo' })
 			} else if (e.ctrlKey && e.key === 's') {
 				saveFile('hotkey')
 				e.preventDefault()
@@ -206,7 +283,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		return () => {
 			document.removeEventListener('keydown', onKeyDown)
 		}
-	}, [gen.id, service, uri, saveFile])
+	}, [gen.id, service, uri, saveFile, editFile])
 
 	const { value: presets } = useAsync(async () => {
 		const registries = await fetchRegistries(version)
@@ -387,19 +464,13 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	const newEmptyFile = useCallback(async () => {
 		if (service) {
 			const unsavedUri = service.getUnsavedFileUri(gen)
-			const node = getRootDefault(gen.id, service.getCheckerContext())
+			const checkerContext = await service.getCheckerContextForFile(unsavedUri, processingOptions)
+			const node = getRootDefault(gen.id, checkerContext)
 			const text = service.formatNode(node, unsavedUri)
 			await service.writeFile(unsavedUri, text)
 		}
 		setProjectUri(undefined)
-	}, [gen, service, showModal])
-
-	const copySpyglassLogs = useCallback(() => {
-		const spyglassLogs = service?.logger.logs
-		if (spyglassLogs) {
-			navigator.clipboard.writeText(spyglassLogs.join('\n'))
-		}
-	}, [service])
+	}, [gen, service, showModal, processingOptions])
 
 	return <>
 		<main class={`${previewShown ? 'has-preview' : ''} ${projectShown ? 'has-project' : ''}`} style={`--project-panel-width: ${realPanelWidth}px`}>
@@ -419,13 +490,12 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 					<Btn icon="arrow_right" label={locale('redo')} onClick={redo} />
 					<Btn icon="plus_circle" label={locale('project.new_file')} onClick={newEmptyFile} />
 					<Btn icon="file" label={locale('project.save')} onClick={() => saveFile('menu')} />
-					<Btn icon="copy" label={locale('copy_logs')} onClick={copySpyglassLogs} />
 				</BtnMenu>
 			</div>
 			{error && <ErrorPanel error={error} onDismiss={() => setError(null)} />}
 			{docError
 				? <ErrorPanel error={docError} />
-				: <FileView docAndNode={activeDocAndNode} />}
+				: <FileView file={activeFile} onEdit={applyEdit} />}
 			<Footer donate={!gen.tags?.includes('partners')} />
 		</main>
 		<div class="popup-actions right-actions" style={`--offset: -${8 + actionsShown * 50}px;`}>
@@ -446,10 +516,10 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			</div>
 		</div>
 		<div class={`popup-preview${previewShown ? ' shown' : ''}`}>
-			<PreviewPanel docAndNode={activeDocAndNode} id={gen.id} shown={previewShown} />
+			<PreviewPanel file={activeFile} id={gen.id} shown={previewShown} />
 		</div>
 		<div class={`popup-source${sourceShown ? ' shown' : ''}`}>
-			<SourcePanel docAndNode={activeDocAndNode} {...{doCopy, doDownload, doImport}} copySuccess={copySuccess} onError={setError} />
+			<SourcePanel file={activeFile} onChange={replaceText} {...{doCopy, doDownload, doImport}} copySuccess={copySuccess} onError={setError} />
 		</div>
 		<div class={`popup-share${shareShown ? ' shown' : ''}`}>
 			<TextInput value={shareUrl} readonly />

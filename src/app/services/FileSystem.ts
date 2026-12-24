@@ -2,13 +2,7 @@ import * as core from '@spyglassmc/core'
 import { BrowserExternals } from '@spyglassmc/core/lib/browser.js'
 import { message } from '../Utils.js'
 
-type IndexedDbFileSystemEvents = {
-	add: string,
-	change: string,
-	unlink: string,
-}
-
-export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSystemEvents> implements core.ExternalFileSystem {
+export class IndexedDbFileSystem implements core.ExternalFileSystem {
 	public static readonly dbName = 'misode-spyglass-fs'
 	public static readonly dbVersion = 1
 	public static readonly storeName = 'files'
@@ -16,7 +10,6 @@ export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSyste
 	private readonly db: Promise<IDBDatabase>
 
 	constructor() {
-		super()
 		this.db = new Promise((res, rej) => {
 			const request = indexedDB.open(IndexedDbFileSystem.dbName, IndexedDbFileSystem.dbVersion)
 			request.onerror = (e) => {
@@ -190,7 +183,6 @@ export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSyste
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readwrite')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
 			const getRequest = store.get(uri)
-			const deletedUris: string[] = []
 			getRequest.onsuccess = () => {
 				const entry = getRequest.result
 				if (!entry) {
@@ -204,9 +196,6 @@ export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSyste
 					const cursorRequest = store.openCursor(range)
 					cursorRequest.onsuccess = () => {
 						if (cursorRequest.result) {
-							if (cursorRequest.result.value.type === 'file') {
-								deletedUris.push(cursorRequest.result.key.toString())
-							}
 							cursorRequest.result.delete()
 							cursorRequest.result.continue()
 						}
@@ -216,12 +205,7 @@ export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSyste
 			getRequest.onerror = () => {
 				rej()
 			}
-			transaction.oncomplete = () => {
-				for (const deletedUri of deletedUris) {
-					this.emit('unlink', deletedUri)
-				}
-				res()
-			}
+			transaction.oncomplete = () => res()
 			transaction.onerror = () => rej(transaction.error)
 			transaction.onabort = () => rej(transaction.error)
 		})
@@ -242,7 +226,6 @@ export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSyste
 			const transaction = db.transaction(IndexedDbFileSystem.storeName, 'readwrite')
 			const store = transaction.objectStore(IndexedDbFileSystem.storeName)
 			const getRequest = store.get(uri)
-			let event: 'add' | 'change' = 'add'
 			getRequest.onsuccess = () => {
 				const entry = getRequest.result
 				if (entry?.type === 'directory') {
@@ -250,7 +233,6 @@ export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSyste
 					transaction.abort()
 					return
 				}
-				event = entry === undefined ? 'add' : 'change'
 				const putRequest = store.put({ uri, type: 'file', content: data })
 				putRequest.onerror = () => {
 					rej(putRequest.error)
@@ -259,73 +241,10 @@ export class IndexedDbFileSystem extends core.EventDispatcher<IndexedDbFileSyste
 			getRequest.onerror = () => {
 				rej(getRequest.error)
 			}
-			transaction.oncomplete = () => {
-				this.emit(event, uri)
-				res()
-			}
+			transaction.oncomplete = () => res()
 			transaction.onerror = () => rej(transaction.error)
 			transaction.onabort = () => rej(transaction.error)
 		})
-	}
-}
-
-export class IndexedDbProjectRootsWatcher extends core.EventDispatcher<core.FileWatcherEventMap> implements core.FileWatcher {
-	public readonly watchedFiles = new core.UriStore()
-	private readonly abortController = new AbortController()
-
-	constructor(
-		private readonly fs: IndexedDbFileSystem,
-		private readonly roots: string[],
-	) {
-		super()
-		fs.on('add', uri => this.add(uri), { signal: this.abortController.signal })
-		fs.on('change', uri => this.change(uri), { signal: this.abortController.signal })
-		fs.on('unlink', uri => this.unlink(uri), { signal: this.abortController.signal })
-	}
-
-	async ready(): Promise<void> {
-		const files = await Promise.all(this.roots.map(root => this.fs.listFiles(root)))
-		for (const uri of files.flat()) {
-			if (this.isInRoots(uri)) {
-				this.watchedFiles.add(uri)
-			}
-		}
-		this.emit('ready', undefined)
-	}
-
-	async close(): Promise<void> {
-		this.abortController.abort()
-	}
-
-	private isInRoots(uri: string) {
-		return this.roots.some(root => uri.startsWith(root))
-	}
-
-	private add(uri: string) {
-		if (!this.isInRoots(uri) || this.watchedFiles.has(uri)) {
-			return
-		}
-		this.watchedFiles.add(uri)
-		this.emit('add', uri)
-	}
-
-	private change(uri: string) {
-		if (!this.isInRoots(uri)) {
-			return
-		}
-		if (!this.watchedFiles.has(uri)) {
-			this.add(uri)
-		} else {
-			this.emit('change', uri)
-		}
-	}
-
-	private unlink(uri: string) {
-		if (!this.isInRoots(uri) || !this.watchedFiles.has(uri)) {
-			return
-		}
-		this.watchedFiles.delete(uri)
-		this.emit('unlink', uri)
 	}
 }
 

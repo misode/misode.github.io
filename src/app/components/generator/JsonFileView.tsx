@@ -1,4 +1,4 @@
-import type { DocAndNode, Range } from '@spyglassmc/core'
+import type { AstNode, DocAndNode, FileNode, Range } from '@spyglassmc/core'
 import { dissectUri } from '@spyglassmc/java-edition/lib/binder/index.js'
 import type { JsonNode } from '@spyglassmc/json'
 import { JsonFileNode } from '@spyglassmc/json'
@@ -9,17 +9,18 @@ import type { McdocContext } from './McdocRenderer.jsx'
 import { McdocRoot } from './McdocRenderer.jsx'
 
 type JsonFileViewProps = {
-	docAndNode: DocAndNode,
+	file: DocAndNode,
 	node: JsonNode,
+	onEdit: (edit: (node: FileNode<AstNode>) => void) => void,
 }
-export function JsonFileView({ docAndNode, node }: JsonFileViewProps) {
+export function JsonFileView({ file, node, onEdit }: JsonFileViewProps) {
 	const { service } = useSpyglass()
 
 	const makeEdit = useCallback((edit: (range: Range) => JsonNode | undefined) => {
 		if (!service) {
 			return
 		}
-		service.applyEdit(docAndNode.doc.uri, (fileNode) => {
+		onEdit((fileNode) => {
 			const jsonFile = fileNode.children[0]
 			if (JsonFileNode.is(jsonFile)) {
 				const original = jsonFile.children[0]
@@ -30,31 +31,31 @@ export function JsonFileView({ docAndNode, node }: JsonFileViewProps) {
 				}
 			}
 		})
-	}, [service, docAndNode])
+	}, [service, onEdit])
 
 	const ctx = useMemo<McdocContext | undefined>(() => {
 		if (!service) {
 			return undefined
 		}
 		const errors = [
-			...docAndNode.node.binderErrors ?? [],
-			...docAndNode.node.checkerErrors ?? [],
-			...docAndNode.node.linterErrors ?? [],
+			...file.node.binderErrors ?? [],
+			...file.node.checkerErrors ?? [],
+			...file.node.linterErrors ?? [],
 		]
-		const checkerCtx = service.getCheckerContext(docAndNode.doc, errors)
+		const checkerCtx = service.getCheckerContext(file.doc, errors, file.node)
 		return { ...checkerCtx, makeEdit }
-	}, [docAndNode, service, makeEdit])
+	}, [file, service, makeEdit])
 
 	const resourceType = useMemo(() => {
-		if (docAndNode.doc.uri.endsWith('/pack.mcmeta')) {
+		if (file.doc.uri.endsWith('/pack.mcmeta')) {
 			return 'pack_mcmeta'
 		}
 		if (ctx === undefined) {
 			return undefined
 		}
-		const res = dissectUri(docAndNode.doc.uri, ctx)
+		const res = dissectUri(file.doc.uri, ctx)
 		return res?.category
-	}, [docAndNode, ctx])
+	}, [file, ctx])
 
 	const mcdocType = useMemo(() => {
 		if (!ctx || !resourceType) {

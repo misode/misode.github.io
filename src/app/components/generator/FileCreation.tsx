@@ -13,15 +13,15 @@ import { TextInput } from '../forms/index.js'
 import { Modal } from '../Modal.js'
 
 interface Props {
-	docAndNode: DocAndNode,
+	file: DocAndNode,
 	gen: ConfigGenerator,
 	method: Method,
 }
-export function FileCreation({ docAndNode, gen, method }: Props) {
+export function FileCreation({ file, gen, method }: Props) {
 	const { locale } = useLocale()
 	const { version } = useVersion()
 	const { hideModal } = useModal()
-	const { project } = useProject()
+	const { project, notifyProjectFilesChanged } = useProject()
 	const { client } = useSpyglass()
 
 	const [fileId, setFileId] = useState(gen.id === 'pack_mcmeta' ? 'pack' : gen.id === 'sounds' ? 'sounds' : '')
@@ -49,15 +49,16 @@ export function FileCreation({ docAndNode, gen, method }: Props) {
 				? `${projectRoot}assets/${id.namespace}/sounds.json`
 				: `${projectRoot}${pack}/${id.namespace}/${genPath(gen, version)}/${id.path}${gen.ext ?? '.json'}`
 		Analytics.saveProjectFile(method)
-		const text = docAndNode.doc.getText()
+		const text = file.doc.getText()
 		const save = async () => {
 			await client.writeProjectFile(projectRoot, uri, text)
+			notifyProjectFilesChanged()
 			hideModal()
 		}
 		save().catch((e) => {
 			setError(message(e))
 		})
-	}, [version, project, client, fileId ])
+	}, [version, project, client, fileId, notifyProjectFilesChanged])
 
 	return <Modal class="file-modal">
 		<p>{locale('project.save_current_file')}</p>

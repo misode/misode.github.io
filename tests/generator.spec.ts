@@ -178,6 +178,22 @@ test.describe('Editing', () => {
 		await expect(page.locator('.error')).toHaveCount(0)
 	})
 
+	test('reformats the source when pasting the same content again', async ({ page }) => {
+		await openGenerator(page)
+		const source = page.locator('.popup-source textarea.source')
+		const raw = '{"type":"minecraft:chest","pools":[]}'
+		const formatted = JSON.stringify(JSON.parse(raw), null, 2)
+
+		await source.fill(raw)
+		await source.blur()
+		await expect(source).toHaveValue(formatted)
+
+		await source.fill(raw)
+		await source.blur()
+		await expect(source).toHaveValue(formatted)
+		await expect(page.locator('.error')).toHaveCount(0)
+	})
+
 	test('does not add an undo step when resetting unchanged content', async ({ page }) => {
 		await openGenerator(page)
 		await expectSourceJson(page, {})
