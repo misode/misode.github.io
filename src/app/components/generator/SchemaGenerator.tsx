@@ -256,8 +256,12 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		if (!activeFile) {
 			return
 		}
-		showModal(() => <FileCreation gen={gen} file={activeFile} method={method} />)
-	}, [showModal, gen, activeFile])
+		const onSave = (uri: string) => {
+			contentChanged()
+			setProjectUri(uri)
+		}
+		showModal(() => <FileCreation gen={gen} file={activeFile} method={method} onSave={onSave} />)
+	}, [showModal, gen, activeFile, contentChanged, setProjectUri])
 
 	useEffect(() => {
 		const onKeyDown = async (e: KeyboardEvent) => {

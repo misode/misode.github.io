@@ -11,6 +11,7 @@ import { cleanUrl, writeZip } from '../../Utils.js'
 import { readdirRecursive } from '../../services/FileSystem.js'
 import { Btn } from '../Btn.js'
 import { BtnMenu } from '../BtnMenu.js'
+import { ErrorPanel } from '../ErrorPanel.jsx'
 import { Octicon } from '../Octicon.jsx'
 import type { TreeViewGroupRenderer, TreeViewLeafRenderer } from '../TreeView.js'
 import { TreeView } from '../TreeView.js'
@@ -26,9 +27,10 @@ export function ProjectPanel() {
 	const { client, service } = useSpyglass()
 
 	const projectRoot = project ? getProjectRoot(project) : undefined
-	const { value: entries, loading: entriesLoading } = useAsync(async () => {
-		return projectRoot ? readdirRecursive(client.fs, projectRoot) : []
+	const { value: listing, error: listingError } = useAsync(async () => {
+		return { root: projectRoot, entries: projectRoot ? await readdirRecursive(client.fs, projectRoot) : [] }
 	}, [client, projectRoot, projectFileRevision])
+	const entries = listing && listing.root === projectRoot ? listing.entries : undefined
 
 	const download = useRef<HTMLAnchorElement>(null)
 
@@ -148,17 +150,19 @@ export function ProjectPanel() {
 			</BtnMenu>
 		</div>
 		<div class="project-files">
-			{entriesLoading || entries === undefined
-				? <div class="p-2 flex flex-col gap-2">
-					<div class="skeleton-2 rounded h-4 w-24"></div>
-					<div class="skeleton-2 rounded h-4 w-32 ml-4"></div>
-					<div class="skeleton-2 rounded h-4 w-24 ml-8"></div>
-					<div class="skeleton-2 rounded h-4 w-36 ml-8"></div>
-					<div class="skeleton-2 rounded h-4 w-28"></div>
-				</div>
-				: entries.length === 0
-					? <span>{locale('project.no_files')}</span>
-					: <TreeView entries={entries} split={path => path.split('/')} group={FolderEntry} leaf={FileEntry} />}
+			{listingError
+				? <ErrorPanel error={listingError} />
+				: entries === undefined
+					? <div class="p-2 flex flex-col gap-2">
+						<div class="skeleton-2 rounded h-4 w-24"></div>
+						<div class="skeleton-2 rounded h-4 w-32 ml-4"></div>
+						<div class="skeleton-2 rounded h-4 w-24 ml-8"></div>
+						<div class="skeleton-2 rounded h-4 w-36 ml-8"></div>
+						<div class="skeleton-2 rounded h-4 w-28"></div>
+					</div>
+					: entries.length === 0
+						? <span>{locale('project.no_files')}</span>
+						: <TreeView entries={entries} split={path => path.split('/')} group={FolderEntry} leaf={FileEntry} />}
 		</div>
 		<a ref={download} style="display: none;"></a>
 	</div>

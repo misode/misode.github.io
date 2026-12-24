@@ -79,6 +79,8 @@ async function createProject(page: Page, name: string, namespace: string) {
 	await modal.locator('.btn', { hasText: 'Create!' }).click()
 	await expect(modal).toBeHidden()
 	await expect(page.locator('.project-controls .btn[aria-label="Switch project"]')).toContainText(name)
+	await openGenerator(page, page.url())
+	await expect(panel).toHaveClass(/shown/)
 	return panel
 }
 
@@ -92,6 +94,7 @@ async function saveCurrentAs(page: Page, resource: string) {
 	await input.blur()
 	await modal.locator('.btn', { hasText: 'Save as' }).click()
 	await expect(modal).toBeHidden()
+	await expect(page.locator('.file-view.node-root')).toBeVisible({ timeout: GENERATOR_TIMEOUT })
 }
 
 async function switchGenerator(page: Page, search: string, label: string, url: RegExp) {
@@ -293,8 +296,7 @@ test.describe('Presets', () => {
 		await editType(page, 'minecraft:chest')
 		await saveCurrentAs(page, 'preset_loot')
 		const firstFile = panel.locator('.entry', { hasText: 'preset_loot.json' })
-		await expect(firstFile).toBeVisible()
-		await firstFile.click()
+		await expect(firstFile).toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 
 		await selectPreset(page, 'entities/zombie')
@@ -308,8 +310,7 @@ test.describe('Presets', () => {
 
 		await saveCurrentAs(page, 'second_loot')
 		const secondFile = panel.locator('.entry', { hasText: 'second_loot.json' })
-		await expect(secondFile).toBeVisible()
-		await secondFile.click()
+		await expect(secondFile).toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 		await editType(page, 'minecraft:fishing')
 
@@ -424,6 +425,7 @@ test.describe('Versions', () => {
 test.describe('Projects', () => {
 	test('creates, switches, saves to, and deletes projects', async ({ page }) => {
 		await openGenerator(page)
+		await editType(page, 'minecraft:chest')
 
 		await page.locator('.action-project').click()
 		const projectPanel = page.locator('.popup-project')
@@ -449,23 +451,11 @@ test.describe('Projects', () => {
 		await expect(switcher).toContainText('Test Project')
 		await expect(projectPanel.locator('.project-files')).toContainText('No files')
 
-		const typeInput = rootNode(page, 'Type').locator('input.long-input')
-		await typeInput.fill('minecraft:chest')
-		await typeInput.press('Enter')
-		await expectSourceJson(page, { type: 'minecraft:chest' })
-
-		const more = page.locator('.generator-controls .btn[aria-label="More"]')
-		await chooseMenuAction(more, 'Save as')
-		const saveModal = page.locator('.modal.file-modal')
-		await expect(saveModal).toBeVisible()
-		const resourceInput = saveModal.getByPlaceholder('Resource location')
-		await resourceInput.fill('my_loot')
-		await resourceInput.blur()
-		await saveModal.locator('.btn', { hasText: 'Save as' }).click()
-		await expect(saveModal).toBeHidden()
+		await openGenerator(page, page.url())
+		await saveCurrentAs(page, 'my_loot')
 
 		const fileEntry = projectPanel.locator('.entry', { hasText: 'my_loot.json' })
-		await expect(fileEntry).toBeVisible()
+		await expect(fileEntry).toHaveClass(/active/)
 
 		await switcher.click()
 		await page.locator('.btn-group .btn', { hasText: /^Drafts$/ }).click()
@@ -499,41 +489,50 @@ test.describe('Projects', () => {
 		await editType(page, 'minecraft:chest')
 		await saveCurrentAs(page, 'first_loot')
 		const firstFile = panel.locator('.entry', { hasText: 'first_loot.json' })
-		await expect(firstFile).toBeVisible()
-		await firstFile.click()
 		await expect(firstFile).toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 
 		await editType(page, 'minecraft:entity')
+		const tree = await panel.locator('.project-files > .tree-view').elementHandle()
 		await saveCurrentAs(page, 'second_loot')
-		await editType(page, 'minecraft:fishing')
 		const secondFile = panel.locator('.entry', { hasText: 'second_loot.json' })
-		await expect(secondFile).toBeVisible()
-		await secondFile.click()
 		await expect(secondFile).toHaveClass(/active/)
 		await expect(firstFile).not.toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:entity' })
-
-		await editType(page, 'minecraft:chest')
-		await expectSourceJson(page, { type: 'minecraft:chest' })
+		expect(await tree.evaluate(node => node.isConnected)).toBe(true)
+		await tree.dispose()
+		await editType(page, 'minecraft:fishing')
 
 		await firstFile.click()
 		await expect(firstFile).toHaveClass(/active/)
-		await expectSourceJson(page, { type: 'minecraft:fishing' })
+		await expectSourceJson(page, { type: 'minecraft:entity' })
 
 		const more = page.locator('.generator-controls .btn[aria-label="More"]')
 		await chooseMenuAction(more, 'Undo')
-		await expectSourceJson(page, { type: 'minecraft:entity' })
+		await expectSourceJson(page, { type: 'minecraft:chest' })
 		await chooseMenuAction(more, 'Redo')
-		await expectSourceJson(page, { type: 'minecraft:fishing' })
+		await expectSourceJson(page, { type: 'minecraft:entity' })
 
 		await secondFile.click()
 		await expect(secondFile).toHaveClass(/active/)
-		await expectSourceJson(page, { type: 'minecraft:chest' })
+		await expectSourceJson(page, { type: 'minecraft:fishing' })
 		await chooseMenuAction(more, 'Undo')
 		await expectSourceJson(page, { type: 'minecraft:entity' })
 		await chooseMenuAction(more, 'Redo')
-		await expectSourceJson(page, { type: 'minecraft:chest' })
+		await expectSourceJson(page, { type: 'minecraft:fishing' })
+	})
+
+	test('selects the saved project file when saving a preset', async ({ page }) => {
+		const preset = 'entities/zombie'
+		const presetObject = fixturePresets.loot_table[preset]
+		await openGenerator(page, `/loot-table/?version=26.3&preset=${preset}`)
+		await expectSourceJson(page, presetObject)
+		const panel = await createProject(page, 'Saved Preset Project', 'test')
+
+		await saveCurrentAs(page, 'saved_preset')
+		await expect(panel.locator('.entry', { hasText: 'saved_preset.json' })).toHaveClass(/active/)
+		await expectPresetParam(page, null)
+		await expectSourceJson(page, presetObject)
 	})
 
 	test('deletes the active project file and falls back to the unsaved draft', async ({ page }) => {
@@ -542,10 +541,7 @@ test.describe('Projects', () => {
 
 		await editType(page, 'minecraft:chest')
 		await saveCurrentAs(page, 'doomed_loot')
-		await editType(page, 'minecraft:fishing')
 		const fileEntry = panel.locator('.entry', { hasText: 'doomed_loot.json' })
-		await expect(fileEntry).toBeVisible()
-		await fileEntry.click()
 		await expect(fileEntry).toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 		await editType(page, 'minecraft:entity')
@@ -557,8 +553,8 @@ test.describe('Projects', () => {
 
 		await expect(panel.locator('.entry', { hasText: 'doomed_loot.json' })).toHaveCount(0)
 		await expect(panel.locator('.entry.active')).toHaveCount(0)
-		await expectSourceJson(page, { type: 'minecraft:fishing' })
-		await expect(rootNode(page, 'Type').locator('input.long-input')).toHaveValue('minecraft:fishing')
+		await expectSourceJson(page, { type: 'minecraft:chest' })
+		await expect(rootNode(page, 'Type').locator('input.long-input')).toHaveValue('minecraft:chest')
 		await expect(page.locator('.error')).toHaveCount(0)
 	})
 
@@ -569,8 +565,6 @@ test.describe('Projects', () => {
 		await editType(page, 'minecraft:chest')
 		await saveCurrentAs(page, 'active_loot')
 		const fileEntry = panel.locator('.entry', { hasText: 'active_loot.json' })
-		await expect(fileEntry).toBeVisible()
-		await fileEntry.click()
 		await expect(fileEntry).toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 		await editType(page, 'minecraft:entity')
@@ -599,8 +593,6 @@ test.describe('Projects', () => {
 		await editType(page, 'minecraft:chest')
 		await saveCurrentAs(page, 'loot_file')
 		const lootFile = panel.locator('.entry', { hasText: 'loot_file.json' })
-		await expect(lootFile).toBeVisible()
-		await lootFile.click()
 		await expect(lootFile).toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 
@@ -613,8 +605,6 @@ test.describe('Projects', () => {
 		await expect(page.locator('.file-view.node-root').getByText('Ingredients', { exact: true })).toBeVisible()
 		await saveCurrentAs(page, 'recipe_file')
 		const recipeFile = panel.locator('.entry', { hasText: 'recipe_file.json' })
-		await expect(recipeFile).toBeVisible()
-		await recipeFile.click()
 		await expect(recipeFile).toHaveClass(/active/)
 		await expectSourceJson(page, recipeObject)
 
@@ -640,8 +630,6 @@ test.describe('Projects', () => {
 		await editType(page, 'minecraft:chest')
 		await saveCurrentAs(page, 'kept_loot')
 		const fileEntry = panel.locator('.entry', { hasText: 'kept_loot.json' })
-		await expect(fileEntry).toBeVisible()
-		await fileEntry.click()
 		await expect(fileEntry).toHaveClass(/active/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 
@@ -663,8 +651,6 @@ test.describe('Projects', () => {
 		await editType(page, 'minecraft:chest')
 		await saveCurrentAs(page, 'loot_file')
 		const fileEntry = panel.locator('.entry', { hasText: 'loot_file.json' })
-		await expect(fileEntry).toBeVisible()
-		await fileEntry.click()
 		await expect(fileEntry).toHaveClass(/active/)
 
 		await switchGenerator(page, 'recipe', 'Recipe', /\/recipe\/$/)

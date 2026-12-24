@@ -16,8 +16,9 @@ interface Props {
 	file: DocAndNode,
 	gen: ConfigGenerator,
 	method: Method,
+	onSave: (uri: string) => void,
 }
-export function FileCreation({ file, gen, method }: Props) {
+export function FileCreation({ file, gen, method, onSave }: Props) {
 	const { locale } = useLocale()
 	const { version } = useVersion()
 	const { hideModal } = useModal()
@@ -53,12 +54,13 @@ export function FileCreation({ file, gen, method }: Props) {
 		const save = async () => {
 			await client.writeProjectFile(projectRoot, uri, text)
 			notifyProjectFilesChanged()
+			onSave(uri)
 			hideModal()
 		}
 		save().catch((e) => {
 			setError(message(e))
 		})
-	}, [version, project, client, fileId, notifyProjectFilesChanged])
+	}, [version, project, client, fileId, gen, file, method, notifyProjectFilesChanged, onSave, hideModal])
 
 	return <Modal class="file-modal">
 		<p>{locale('project.save_current_file')}</p>
