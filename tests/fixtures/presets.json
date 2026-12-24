@@ -1,0 +1,153 @@
+{
+	"loot_table": {
+		"chests/simple_dungeon": {
+			"type": "minecraft:chest",
+			"pools": [
+				{
+					"rolls": 1,
+					"entries": [
+						{
+							"type": "minecraft:item",
+							"name": "minecraft:bone",
+							"weight": 10
+						},
+						{
+							"type": "minecraft:item",
+							"name": "minecraft:rotten_flesh",
+							"weight": 10
+						}
+					]
+				}
+			],
+			"random_sequence": "minecraft:chests/simple_dungeon"
+		},
+		"entities/zombie": {
+			"type": "minecraft:entity",
+			"pools": [
+				{
+					"rolls": 1,
+					"entries": [
+						{
+							"type": "minecraft:item",
+							"name": "minecraft:rotten_flesh"
+						}
+					]
+				}
+			],
+			"random_sequence": "minecraft:entities/zombie"
+		},
+		"chests/abandoned_mineshaft": {
+			"type": "minecraft:chest",
+			"pools": [
+				{
+					"rolls": 1,
+					"entries": [
+						{
+							"type": "minecraft:item",
+							"name": "minecraft:golden_apple",
+							"weight": 20
+						},
+						{
+							"type": "minecraft:item",
+							"name": "minecraft:iron_ingot",
+							"weight": 10
+						}
+					]
+				}
+			],
+			"random_sequence": "minecraft:chests/abandoned_mineshaft"
+		},
+		"gameplay/fishing": {
+			"type": "minecraft:fishing",
+			"pools": [
+				{
+					"rolls": 1,
+					"entries": [
+						{
+							"type": "minecraft:loot_table",
+							"name": "minecraft:gameplay/fishing/fish",
+							"weight": 85
+						},
+						{
+							"type": "minecraft:loot_table",
+							"name": "minecraft:gameplay/fishing/junk",
+							"weight": 10
+						},
+						{
+							"type": "minecraft:loot_table",
+							"name": "minecraft:gameplay/fishing/treasure",
+							"weight": 5
+						}
+					]
+				}
+			],
+			"random_sequence": "minecraft:gameplay/fishing"
+		},
+		"chests/village/village_blacksmith": {
+			"type": "minecraft:chest",
+			"pools": [
+				{
+					"rolls": 1,
+					"entries": [
+						{
+							"type": "minecraft:item",
+							"name": "minecraft:obsidian",
+							"weight": 5
+						},
+						{
+							"type": "minecraft:item",
+							"name": "minecraft:iron_ingot",
+							"weight": 5
+						}
+					]
+				}
+			],
+			"random_sequence": "minecraft:chests/village/village_blacksmith"
+		}
+	},
+	"recipe": {
+		"oak_planks": {
+			"type": "minecraft:crafting_shapeless",
+			"category": "building",
+			"ingredients": [
+				"#minecraft:oak_logs"
+			],
+			"result": {
+				"count": 4,
+				"id": "minecraft:oak_planks"
+			}
+		},
+		"stick": {
+			"type": "minecraft:crafting_shaped",
+			"category": "misc",
+			"key": {
+				"#": "#minecraft:planks"
+			},
+			"pattern": [
+				"#",
+				"#"
+			],
+			"result": {
+				"count": 4,
+				"id": "minecraft:stick"
+			}
+		},
+		"iron_pickaxe": {
+			"type": "minecraft:crafting_shaped",
+			"category": "equipment",
+			"key": {
+				"#": "minecraft:stick",
+				"X": "minecraft:iron_ingot"
+			},
+			"pattern": [
+				"XXX",
+				" # ",
+				" # "
+			],
+			"result": {
+				"count": 1,
+				"id": "minecraft:iron_pickaxe"
+			}
+		}
+	}
+}

@@ -21,8 +21,10 @@ export default defineConfig({
 		],
 	},
 	optimizeDeps: {
-		esbuildOptions: {
-			target: 'es2021',
+		rolldownOptions: {
+			transform: {
+				target: 'es2021',
+			},
 		},
 	},
 	build: {

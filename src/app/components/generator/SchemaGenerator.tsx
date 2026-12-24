@@ -142,11 +142,11 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	const { doc } = activeDocAndNode ?? {}
 
 	watchSpyglassUri(uri, () => {
-		if (!ignoreChange.current) {
+		if (!ignoreChange.current && !docLoading) {
 			setCurrentPreset(undefined, true)
 			setSharedSnippetId(undefined, true)
+			setError(null)
 		}
-		setError(null)
 	}, [])
 
 	const reset = async () => {
