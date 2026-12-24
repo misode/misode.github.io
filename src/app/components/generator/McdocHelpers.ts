@@ -44,6 +44,10 @@ export function getRootDefault(id: string, ctx: core.CheckerContext) {
 }
 
 export function getDefault(type: SimplifiedMcdocType, range: core.Range, ctx: core.CheckerContext): JsonNode {
+	const suggestValue = type.attributes?.find(a => a.name === 'suggest')?.value
+	if (suggestValue && suggestValue.kind != 'tree') {
+		return getDefault(simplifyType(suggestValue, ctx), range, ctx)
+	}
 	if (type.kind === 'string') {
 		return JsonStringNode.mock(range)
 	}
