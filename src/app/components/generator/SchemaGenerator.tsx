@@ -109,11 +109,9 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		if (!service || !uri) {
 			return AsyncCancel
 		}
-		// TODO: clear the dependencies that are not used
-		// Right now if you do this, the mcdoc breaks when switching back to the dependency later
-		if (gen.dependency) {
+		if (gen.dependency && dependencyUri) {
 			const dependency = await fetchDependencyMcdoc(gen.dependency)
-			await service.writeFile(dependencyUri!, dependency)
+			await service.writeFile(dependencyUri, dependency)
 		}
 		const current = fileRef.current
 		const previousText = text !== undefined && current?.doc.uri === uri
