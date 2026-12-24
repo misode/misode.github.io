@@ -25,12 +25,13 @@ interface Props {
 	gen: ConfigGenerator
 	allowedVersions: VersionId[],
 }
+
 export function SchemaGenerator({ gen, allowedVersions }: Props) {
 	const { locale } = useLocale()
 	const { version, changeVersion, changeTargetVersion } = useVersion()
 	const { service, serviceLoading } = useSpyglass()
 	const { showModal } = useModal()
-	const { project, projectUri, setProjectUri, updateProject, notifyProjectFilesChanged } = useProject()
+	const { project, projectUri, setProjectUri, updateProject, notifyProjectFilesChanged, fileHistories } = useProject()
 	const [error, setError] = useState<Error | string | null>(null)
 	const [errorBoundary, errorRetry] = useErrorBoundary()
 	if (errorBoundary) {
@@ -67,6 +68,11 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		projectRoot: project ? getProjectRoot(project) : undefined,
 		dependencyUris: dependencyUri ? [dependencyUri] : undefined,
 	}), [project, dependencyUri])
+
+	const [file, setFile] = useState<DocAndNode>()
+	const fileRef = useRef<DocAndNode>()
+	const fileServiceRef = useRef<typeof service>()
+	const editQueue = useRef(Promise.resolve())
 
 	const { value: loadedFile, loading: docLoading, error: docError } = useAsync(async () => {
 		let text: string | undefined = undefined
@@ -109,10 +115,15 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			const dependency = await fetchDependencyMcdoc(gen.dependency)
 			await service.writeFile(dependencyUri!, dependency)
 		}
+		const current = fileRef.current
+		const previousText = text !== undefined && current?.doc.uri === uri
+			? current.doc.getText()
+			: await service.readFile(uri)
+		const replacedText = text !== undefined && text !== previousText ? previousText : undefined
 		if (text !== undefined) {
 			await service.writeFile(uri, text)
 		} else {
-			text = await service.readFile(uri)
+			text = previousText
 			if (text === undefined) {
 				const checkerContext = await service.getCheckerContextForFile(uri, processingOptions)
 				const node = getRootDefault(gen.id, checkerContext)
@@ -122,15 +133,8 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		}
 		const docAndNode = await service.processFile(uri, text, 1, processingOptions)
 		Analytics.setGenerator(gen.id)
-		return { service, file: docAndNode }
+		return { service, file: docAndNode, replacedText }
 	}, [gen.id, version, sharedSnippetId, currentPreset, service, uri, processingOptions])
-
-	const [file, setFile] = useState<DocAndNode>()
-	const fileRef = useRef<DocAndNode>()
-	const fileServiceRef = useRef<typeof service>()
-	const undoStack = useRef<string[]>([])
-	const redoStack = useRef<string[]>([])
-	const editQueue = useRef(Promise.resolve())
 
 	const acceptFile = useCallback((nextFile: DocAndNode) => {
 		fileRef.current = nextFile
@@ -141,22 +145,21 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		if (!loadedFile) {
 			return
 		}
-		const current = fileRef.current
-		const sameDocument = fileServiceRef.current === loadedFile.service
-			&& current?.doc.uri === loadedFile.file.doc.uri
-		if (sameDocument && current.doc.getText() === loadedFile.file.doc.getText()) {
-			return
-		}
-		if (sameDocument) {
-			undoStack.current.push(current.doc.getText())
-			redoStack.current = []
-		} else {
-			undoStack.current = []
-			redoStack.current = []
+		const { file, replacedText } = loadedFile
+		const history = fileHistories.get(file.doc.uri)
+		if (!history) {
+			fileHistories.set(file.doc.uri, { undo: [], redo: [] })
+		} else if (replacedText !== undefined) {
+			const current = fileRef.current
+			const previousText = current?.doc.uri === file.doc.uri ? current.doc.getText() : replacedText
+			if (previousText !== file.doc.getText()) {
+				history.undo.push(previousText)
+				history.redo.length = 0
+			}
 		}
 		fileServiceRef.current = loadedFile.service
-		acceptFile(loadedFile.file)
-	}, [loadedFile, acceptFile])
+		acceptFile(file)
+	}, [loadedFile, acceptFile, fileHistories])
 
 	const activeFile = !serviceLoading
 		&& service?.version === version
@@ -173,53 +176,56 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		setError(null)
 	}, [setCurrentPreset, setSharedSnippetId])
 
-	const acceptUpdatedFile = useCallback((previousFile: DocAndNode, updatedFile: DocAndNode) => {
-		if (fileRef.current?.doc.uri !== previousFile.doc.uri) {
-			return
-		}
-		acceptFile(updatedFile)
-		if (processingOptions.projectRoot && previousFile.doc.uri.startsWith(processingOptions.projectRoot)) {
-			notifyProjectFilesChanged()
-		}
-		contentChanged()
-	}, [acceptFile, processingOptions, notifyProjectFilesChanged, contentChanged])
-
-	const replaceText = useCallback((text: string, history: 'push' | 'undo' | 'redo' = 'push') => {
+	const editFile = useCallback((edit: { text: string } | { mutate: (node: FileNode<AstNode>) => void } | { history: 'undo' | 'redo' }) => {
 		const task = editQueue.current.then(async () => {
 			const current = fileRef.current
-			if (!service || !current || current.doc.uri !== uri) {
+			if (!service || !uri || current?.doc.uri !== uri || fileServiceRef.current !== service) {
 				return
+			}
+			const history = fileHistories.get(uri)
+			if (!history) {
+				throw new Error(`Missing edit history for ${uri}`)
 			}
 			const previousText = current.doc.getText()
-			if (history === 'push') {
-				undoStack.current.push(previousText)
-				redoStack.current = []
-			} else if (history === 'undo') {
-				redoStack.current.push(previousText)
+			const direction = 'history' in edit ? edit.history : undefined
+			let text: string | undefined
+			if ('text' in edit) {
+				text = edit.text
+			} else if ('mutate' in edit) {
+				edit.mutate(current.node)
+				text = service.formatFile(current)
 			} else {
-				undoStack.current.push(previousText)
+				text = history[edit.history].at(-1)
 			}
-			const updated = await service.updateFile(current, text, processingOptions)
-			acceptUpdatedFile(current, updated)
-		})
-		editQueue.current = task.catch(() => {})
-		return task
-	}, [service, uri, processingOptions, acceptUpdatedFile])
-
-	const applyEdit = useCallback((edit: (node: FileNode<AstNode>) => void) => {
-		const task = editQueue.current.then(async () => {
-			const current = fileRef.current
-			if (!service || !current || current.doc.uri !== uri) {
+			if (text === undefined || text === previousText) {
 				return
 			}
-			undoStack.current.push(current.doc.getText())
-			redoStack.current = []
-			const updated = await service.applyEdit(current, edit, processingOptions)
-			acceptUpdatedFile(current, updated)
+
+			const updated = await service.updateFile(current, text, processingOptions)
+
+			if (direction) {
+				history[direction].pop()
+				history[direction === 'undo' ? 'redo' : 'undo'].push(previousText)
+			} else {
+				history.undo.push(previousText)
+				history.redo.length = 0
+			}
+			if (processingOptions.projectRoot && uri.startsWith(processingOptions.projectRoot)) {
+				notifyProjectFilesChanged()
+			}
+			if (fileRef.current === current && fileServiceRef.current === service) {
+				acceptFile(updated)
+				contentChanged()
+			}
 		})
-		editQueue.current = task.catch(() => {})
-		task.catch(e => setError(e instanceof Error ? e : String(e)))
-	}, [service, uri, processingOptions, acceptUpdatedFile])
+		editQueue.current = task.catch(e => setError(e instanceof Error ? e : String(e)))
+		return editQueue.current
+	}, [service, uri, processingOptions, notifyProjectFilesChanged, acceptFile, contentChanged, fileHistories])
+
+	const replaceText = useCallback((text: string) => editFile({ text }), [editFile])
+	const applyEdit = useCallback((mutate: (node: FileNode<AstNode>) => void) => {
+		void editFile({ mutate })
+	}, [editFile])
 
 	const reset = async () => {
 		if (!service || !uri) {
@@ -237,10 +243,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			return
 		}
 		Analytics.undoGenerator(gen.id, 1, 'menu')
-		const text = undoStack.current.pop()
-		if (text !== undefined) {
-			await replaceText(text, 'undo')
-		}
+		await editFile({ history: 'undo' })
 	}
 	const redo = async (e: MouseEvent) => {
 		e.stopPropagation()
@@ -248,10 +251,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			return
 		}
 		Analytics.redoGenerator(gen.id, 1, 'menu')
-		const text = redoStack.current.pop()
-		if (text !== undefined) {
-			await replaceText(text, 'redo')
-		}
+		await editFile({ history: 'redo' })
 	}
 
 	const saveFile = useCallback((method: Method) => {
@@ -269,17 +269,11 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 			if (e.ctrlKey && e.key === 'z') {
 				e.preventDefault()
 				Analytics.undoGenerator(gen.id, 1, 'hotkey')
-				const text = undoStack.current.pop()
-				if (text !== undefined) {
-					await replaceText(text, 'undo')
-				}
+				await editFile({ history: 'undo' })
 			} else if (e.ctrlKey && e.key === 'y') {
 				e.preventDefault()
 				Analytics.redoGenerator(gen.id, 1, 'hotkey')
-				const text = redoStack.current.pop()
-				if (text !== undefined) {
-					await replaceText(text, 'redo')
-				}
+				await editFile({ history: 'redo' })
 			} else if (e.ctrlKey && e.key === 's') {
 				saveFile('hotkey')
 				e.preventDefault()
@@ -291,7 +285,7 @@ export function SchemaGenerator({ gen, allowedVersions }: Props) {
 		return () => {
 			document.removeEventListener('keydown', onKeyDown)
 		}
-	}, [gen.id, service, uri, saveFile, replaceText])
+	}, [gen.id, service, uri, saveFile, editFile])
 
 	const { value: presets } = useAsync(async () => {
 		const registries = await fetchRegistries(version)

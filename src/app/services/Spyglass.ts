@@ -134,12 +134,6 @@ export class SpyglassService {
 		await this.client.externals.fs.rm(oldUri)
 	}
 
-	public async applyEdit(file: core.DocAndNode, edit: (node: core.FileNode<core.AstNode>) => void, options?: SpyglassProcessingOptions) {
-		edit(file.node)
-		const newText = this.format(file.node, file.doc)
-		return this.updateFile(file, newText, options)
-	}
-
 	public formatNode(node: json.JsonNode, uri: string) {
 		const formatter = this.meta.getFormatter(node.type)
 		const doc = TextDocument.create(uri, 'json', 1, '')
@@ -255,7 +249,7 @@ export class SpyglassService {
 		node.linterErrors = errors
 	}
 
-	private format(node: core.FileNode<core.AstNode>, doc: TextDocument) {
+	public formatFile({ node, doc }: core.DocAndNode) {
 		const formatter = this.meta.getFormatter(node.type)
 		const context = this.processingContexts.get(node)
 			?? this.createContext(this.createSymbols(), [ROOT_URI])

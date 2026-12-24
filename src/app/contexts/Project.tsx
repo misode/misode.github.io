@@ -53,6 +53,7 @@ interface ProjectContext {
 	project: ProjectMeta | undefined,
 	projectUri: string | undefined,
 	projectFileRevision: number,
+	fileHistories: Map<string, { undo: string[], redo: string[] }>,
 	setProjectUri: (uri: string | undefined) => void,
 	notifyProjectFilesChanged: () => void,
 	createProject: (project: ProjectMeta) => void,
@@ -123,6 +124,7 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 	}, [projects, openProject])
 
 	const [projectUri, setProjectUri] = useState<string>()
+	const [fileHistories] = useState<ProjectContext['fileHistories']>(() => new Map())
 	const [projectFileRevision, setProjectFileRevision] = useState(0)
 	const notifyProjectFilesChanged = useCallback(() => {
 		setProjectFileRevision(value => value + 1)
@@ -166,6 +168,7 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 		project,
 		projectUri,
 		projectFileRevision,
+		fileHistories,
 		setProjectUri,
 		notifyProjectFilesChanged,
 		createProject,

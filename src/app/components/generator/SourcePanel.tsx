@@ -1,6 +1,6 @@
 import type { DocAndNode } from '@spyglassmc/core'
 import { fileUtil } from '@spyglassmc/core'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useLocale } from '../../contexts/index.js'
 import { useLocalStorage } from '../../hooks/index.js'
 import { getSourceFormats, getSourceIndent, getSourceIndents, parseSource, stringifySource } from '../../services/index.js'
@@ -36,7 +36,7 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 	const retransform = useRef<Function>(() => {})
 	const onImport = useRef<() => Promise<void>>(async () => {})
 	const outputRef = useRef<string>()
-	const outputSource = useRef<{ doc: DocAndNode['doc'], version: number }>()
+	const outputSource = useRef<DocAndNode['doc']>()
 
 	const textarea = useRef<HTMLTextAreaElement>(null)
 	const editor = useRef<Editor>()
@@ -52,7 +52,7 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 
 	const text = file?.doc.getText()
 	
-	useEffect(() => {
+	useLayoutEffect(() => {
 		retransform.current = () => {
 			if (!editor.current || text === undefined) {
 				return
@@ -61,9 +61,7 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 				const output = getSerializedOutput(text)
 				outputRef.current = output
 				editor.current.setValue(output)
-				if (file) {
-					outputSource.current = { doc: file.doc, version: file.doc.version }
-				}
+				outputSource.current = file?.doc
 			} catch (e) {
 				if (e instanceof Error) {
 					e.message = `Error getting JSON output: ${e.message}`
@@ -72,6 +70,7 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 					onError(`Error getting JSON output: ${message(e)}`)
 				}
 				console.error(e)
+				outputSource.current = undefined
 				editor.current.setValue('')
 			}
 		}
@@ -79,10 +78,7 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 		onImport.current = async () => {
 			if (!editor.current) return
 			const value = editor.current.getValue()
-			if (value.length === 0) return
-			if (!file) return
-			const source = outputSource.current
-			if (!source || source.doc !== file.doc || source.version !== file.doc.version) return
+			if (!value || value === outputRef.current || !file || outputSource.current !== file.doc) return
 			try {
 				const text = await parseSource(value, format)
 				await onChange(text)
@@ -163,11 +159,11 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 		}
 	}, [highlighting])
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (retransform.current && text !== undefined) {
 			retransform.current()
 		}
-	}, [text])
+	}, [file?.doc])
 
 	useEffect(() => {
 		if (!editor.current || !retransform.current) return
@@ -249,7 +245,7 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 		</div>
 		{highlighting
 			? <pre id="editor" class="source"></pre>
-			: <textarea ref={textarea} class="source" spellcheck={false} autocorrect="off" onBlur={onImport.current}></textarea>}
+			: <textarea ref={textarea} class="source" spellcheck={false} autocorrect="off" onBlur={() => onImport.current()}></textarea>}
 		<a ref={download} style="display: none;"></a>
 	</>
 }
