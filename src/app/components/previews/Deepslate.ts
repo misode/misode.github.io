@@ -1,4 +1,4 @@
-import type * as deepslate263 from 'deepslate'
+import * as deepslate263 from 'deepslate'
 import { HolderSet } from 'deepslate'
 import type * as deepslate118 from 'deepslate-1.18'
 import type * as deepslate1182 from 'deepslate-1.18.2'
@@ -41,7 +41,7 @@ export interface Deepslate {
 export namespace Deepslate {
 	export async function load(version: VersionId): Promise<Deepslate> {
 		if (checkVersion(version, '26.3')) {
-			return Deepslate263.init(version, await import('deepslate'))
+			return Deepslate263.init(version, deepslate263)
 		} else if (checkVersion(version, '1.19')) {
 			return Deepslate119.init(version, await import('deepslate-1.19'))
 		} else if (checkVersion(version, '1.18.2')) {
