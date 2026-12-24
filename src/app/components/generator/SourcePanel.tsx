@@ -82,6 +82,7 @@ export function SourcePanel({ file, onChange, doCopy, doDownload, doImport, copy
 			try {
 				const text = await parseSource(value, format)
 				await onChange(text)
+				retransform.current()
 			} catch (e) {
 				if (e instanceof Error) {
 					e.message = `Error importing: ${e.message}`
