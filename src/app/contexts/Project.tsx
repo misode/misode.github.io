@@ -144,10 +144,13 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 			const projectRoot = getProjectRoot(project)
 			const entries = await readdirRecursive(SpyglassClient.FS, projectRoot)
 			await Promise.all(entries.map(async path => SpyglassClient.FS.unlink(`${projectRoot}${path}`)))
+			if (projectUri?.startsWith(projectRoot)) {
+				setProjectUri(undefined)
+			}
 		}
 		changeProjects(projects.filter(p => p.name !== name))
 		setOpenProject(DRAFT_PROJECT.name)
-	}, [projects])
+	}, [projects, projectUri])
 
 	const changeProject = useCallback((name: string) => {
 		Store.setOpenProject(name)

@@ -1,0 +1,34 @@
+[
+	{
+		"id": "26.3",
+		"name": "26.3",
+		"release_target": null,
+		"type": "release",
+		"stable": true,
+		"data_version": 5023,
+		"protocol_version": 777,
+		"data_pack_version": 121,
+		"data_pack_version_minor": 0,
+		"resource_pack_version": 97,
+		"resource_pack_version_minor": 1,
+		"build_time": "2026-09-15T11:20:48+00:00",
+		"release_time": "2026-09-15T11:23:02+00:00",
+		"sha1": "8a56e718e635b6285e362744be29149f3402cc6c"
+	},
+	{
+		"id": "26.2",
+		"name": "26.2",
+		"release_target": null,
+		"type": "release",
+		"stable": true,
+		"data_version": 4903,
+		"protocol_version": 776,
+		"data_pack_version": 107,
+		"data_pack_version_minor": 1,
+		"resource_pack_version": 88,
+		"resource_pack_version_minor": 0,
+		"build_time": "2026-06-16T12:01:27+00:00",
+		"release_time": "2026-06-16T12:03:33+00:00",
+		"sha1": "fee09fdb5a5345b3299abdf8c3bf3510ecbb145a"
+	}
+]

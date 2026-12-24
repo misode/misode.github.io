@@ -1,0 +1,51 @@
+{
+	"advancement": [
+		"story/mine_stone",
+		"story/root"
+	],
+	"block": [
+		"iron_ore",
+		"oak_log",
+		"stone"
+	],
+	"context_key_set": [
+		"advancement_location",
+		"chest",
+		"command",
+		"empty",
+		"entity",
+		"fishing",
+		"generic",
+		"gift"
+	],
+	"item": [
+		"bone",
+		"diamond",
+		"golden_apple",
+		"iron_ingot",
+		"iron_pickaxe",
+		"oak_log",
+		"oak_planks",
+		"obsidian",
+		"rotten_flesh",
+		"stick",
+		"stone"
+	],
+	"loot_table": [
+		"chests/abandoned_mineshaft",
+		"chests/simple_dungeon",
+		"chests/village/village_blacksmith",
+		"entities/zombie",
+		"gameplay/fishing"
+	],
+	"recipe": [
+		"iron_pickaxe",
+		"oak_planks",
+		"stick"
+	],
+	"recipe_serializer": [
+		"crafting_shaped",
+		"crafting_shapeless",
+		"smelting"
+	]
+}
