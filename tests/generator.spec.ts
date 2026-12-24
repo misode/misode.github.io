@@ -594,6 +594,7 @@ test.describe('Projects', () => {
 		await recipeSource.fill(JSON.stringify(recipeObject, null, 2))
 		await recipeSource.blur()
 		await expectSourceJson(page, recipeObject)
+		await expect(page.locator('.file-view.node-root').getByText('Ingredients', { exact: true })).toBeVisible()
 		await saveCurrentAs(page, 'recipe_file')
 		const recipeFile = panel.locator('.entry', { hasText: 'recipe_file.json' })
 		await expect(recipeFile).toBeVisible()
