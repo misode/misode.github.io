@@ -1,0 +1,568 @@
+{
+	"ref": "test-fixture",
+	"mcdoc": {
+		"::java::data::loot::LootTable": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "type",
+					"optional": true,
+					"type": {
+						"kind": "union",
+						"members": [
+							{
+								"kind": "reference",
+								"path": "::java::data::loot::LootContextParamSets",
+								"attributes": [
+									{
+										"name": "until",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "26.3"
+											}
+										}
+									},
+									{
+										"name": "id"
+									}
+								]
+							},
+							{
+								"kind": "string",
+								"attributes": [
+									{
+										"name": "since",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "26.3"
+											}
+										}
+									},
+									{
+										"name": "id",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "context_key_set"
+											}
+										}
+									}
+								]
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "pools",
+					"optional": true,
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::loot::LootPool"
+						}
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "functions",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::loot::LootFunction"
+						}
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "modifier",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::item_modifier::ItemModifier"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "random_sequence",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.20"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "string"
+					}
+				}
+			]
+		},
+		"::java::data::loot::LootContextParamSets": {
+			"kind": "enum",
+			"enumKind": "string",
+			"values": [
+				{
+					"identifier": "Empty",
+					"value": "empty"
+				},
+				{
+					"identifier": "Chest",
+					"value": "chest"
+				},
+				{
+					"identifier": "Fishing",
+					"value": "fishing"
+				},
+				{
+					"identifier": "Entity",
+					"value": "entity"
+				},
+				{
+					"identifier": "Generic",
+					"value": "generic"
+				}
+			]
+		},
+		"::java::data::loot::LootPool": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "rolls",
+					"type": {
+						"kind": "int"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "bonus_rolls",
+					"optional": true,
+					"type": {
+						"kind": "double"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "entries",
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::loot::LootPoolEntry"
+						}
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "functions",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::loot::LootFunction"
+						}
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "conditions",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::loot::LootCondition"
+						}
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "modifier",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::item_modifier::ItemModifier"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "condition",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::loot::LootCondition"
+					}
+				}
+			]
+		},
+		"::java::data::loot::LootPoolEntry": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "type",
+					"type": {
+						"kind": "union",
+						"members": [
+							{
+								"kind": "reference",
+								"path": "::java::data::loot::LootEntryType",
+								"attributes": [
+									{
+										"name": "until",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "1.16"
+											}
+										}
+									}
+								]
+							},
+							{
+								"kind": "string",
+								"attributes": [
+									{
+										"name": "since",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "1.16"
+											}
+										}
+									}
+								]
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "name",
+					"optional": true,
+					"type": {
+						"kind": "string"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "weight",
+					"optional": true,
+					"type": {
+						"kind": "int"
+					}
+				}
+			]
+		},
+		"::java::data::loot::LootEntryType": {
+			"kind": "enum",
+			"enumKind": "string",
+			"values": [
+				{
+					"identifier": "Empty",
+					"value": "empty"
+				},
+				{
+					"identifier": "Item",
+					"value": "item"
+				},
+				{
+					"identifier": "LootTable",
+					"value": "loot_table"
+				},
+				{
+					"identifier": "Tag",
+					"value": "tag"
+				}
+			]
+		},
+		"::java::data::loot::LootFunction": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "function",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "string"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "type",
+					"optional": true,
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "string"
+					}
+				}
+			]
+		},
+		"::java::data::loot::LootCondition": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "condition",
+					"optional": true,
+					"type": {
+						"kind": "string"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "invert",
+					"optional": true,
+					"type": {
+						"kind": "boolean"
+					}
+				}
+			]
+		},
+		"::java::data::item_modifier::ItemModifier": {
+			"kind": "union",
+			"members": [
+				{
+					"kind": "reference",
+					"path": "::java::data::loot::LootFunction"
+				},
+				{
+					"kind": "string"
+				},
+				{
+					"kind": "list",
+					"item": {
+						"kind": "union",
+						"members": [
+							{
+								"kind": "string"
+							},
+							{
+								"kind": "reference",
+								"path": "::java::data::loot::LootFunction"
+							}
+						]
+					}
+				}
+			]
+		},
+		"::java::data::advancement::Advancement": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "parent",
+					"optional": true,
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "advancement"
+									}
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "criteria",
+					"type": {
+						"kind": "struct",
+						"fields": [
+							{
+								"kind": "pair",
+								"key": {
+									"kind": "string"
+								},
+								"type": {
+									"kind": "reference",
+									"path": "::java::data::advancement::AdvancementCriterion"
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "sends_telemetry_event",
+					"optional": true,
+					"type": {
+						"kind": "boolean"
+					}
+				}
+			]
+		},
+		"::java::data::advancement::AdvancementCriterion": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "trigger",
+					"type": {
+						"kind": "string"
+					}
+				}
+			]
+		},
+		"::java::data::recipe::Recipe": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "type",
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "recipe_serializer"
+									}
+								}
+							}
+						]
+					}
+				}
+			]
+		}
+	},
+	"mcdoc/dispatcher": {
+		"minecraft:resource": {
+			"loot_table": {
+				"kind": "reference",
+				"path": "::java::data::loot::LootTable"
+			},
+			"advancement": {
+				"kind": "reference",
+				"path": "::java::data::advancement::Advancement"
+			},
+			"recipe": {
+				"kind": "reference",
+				"path": "::java::data::recipe::Recipe"
+			}
+		}
+	}
+}

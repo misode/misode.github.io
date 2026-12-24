@@ -165,7 +165,7 @@ export class SpyglassService {
 
 	public async writeFile(uri: string, content: string) {
 		const document = this.client.documents.get(uri)
-		if (document) {
+		if (document && document.doc.getText() !== content) {
 			document.undoStack.push(document.doc.getText())
 			document.redoStack = []
 			TextDocument.update(document.doc, [{ text: content }], document.doc.version + 1)
