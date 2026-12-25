@@ -547,6 +547,491 @@
 					}
 				}
 			]
+		},
+		"::java::data::worldgen::template_pool::Projection": {
+			"kind": "enum",
+			"enumKind": "string",
+			"values": [
+				{
+					"identifier": "Rigid",
+					"value": "rigid"
+				},
+				{
+					"identifier": "TerrainMatching",
+					"value": "terrain_matching"
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::DensityPredicate": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "density_function",
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "worldgen/density_function"
+									}
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "acceptable_density",
+					"type": {
+						"kind": "concrete",
+						"child": {
+							"kind": "reference",
+							"path": "::java::util::InclusiveRange"
+						},
+						"typeArgs": [
+							{
+								"kind": "double"
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"desc": "Defaults to 0.",
+					"key": "padding",
+					"type": {
+						"kind": "int",
+						"valueRange": {
+							"kind": 0,
+							"min": 0,
+							"max": 8
+						}
+					},
+					"optional": true
+				},
+				{
+					"kind": "pair",
+					"desc": "Defaults to `all`.",
+					"key": "corners",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::worldgen::template_pool::CornersToCheck"
+					},
+					"optional": true
+				},
+				{
+					"kind": "pair",
+					"key": "required_corners",
+					"type": {
+						"kind": "int",
+						"valueRange": {
+							"kind": 0,
+							"min": 1,
+							"max": 8
+						}
+					}
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::WeightedElement": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "weight",
+					"type": {
+						"kind": "union",
+						"members": [
+							{
+								"kind": "int",
+								"valueRange": {
+									"kind": 0,
+									"min": 1
+								},
+								"attributes": [
+									{
+										"name": "until",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "1.17"
+											}
+										}
+									}
+								]
+							},
+							{
+								"kind": "int",
+								"valueRange": {
+									"kind": 0,
+									"min": 1,
+									"max": 150
+								},
+								"attributes": [
+									{
+										"name": "since",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "1.17"
+											}
+										}
+									}
+								]
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "element",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::worldgen::template_pool::Element"
+					}
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::TemplatePool": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "spread",
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.19.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "struct",
+						"fields": [
+							{
+								"kind": "pair",
+								"key": "name",
+								"type": {
+									"kind": "string"
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "spread",
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.19.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "struct",
+						"fields": [
+							{
+								"kind": "pair",
+								"key": "name",
+								"type": {
+									"kind": "string"
+								},
+								"optional": true
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "fallback",
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "worldgen/template_pool"
+									}
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "elements",
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::worldgen::template_pool::WeightedElement"
+						}
+					}
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::ElementBase": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "projection",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::worldgen::template_pool::Projection"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "corner_constraint",
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::worldgen::template_pool::DensityPredicate"
+						},
+						"lengthRange": {
+							"kind": 0,
+							"min": 1,
+							"max": 10
+						}
+					},
+					"optional": true
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::SingleElement": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "spread",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::worldgen::template_pool::ElementBase"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "location",
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "structure"
+									}
+								}
+							}
+						]
+					}
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::Element": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "element_type",
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "worldgen/structure_pool_element"
+									}
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "spread",
+					"type": {
+						"kind": "dispatcher",
+						"parallelIndices": [
+							{
+								"kind": "dynamic",
+								"accessor": [
+									"element_type"
+								]
+							}
+						],
+						"registry": "minecraft:template_pool_element"
+					}
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::ListElement": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "spread",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::worldgen::template_pool::ElementBase"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "elements",
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::data::worldgen::template_pool::Element"
+						}
+					}
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::FeatureElement": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "spread",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::worldgen::template_pool::ElementBase"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "feature",
+					"type": {
+						"kind": "union",
+						"members": [
+							{
+								"kind": "reference",
+								"path": "::java::data::worldgen::feature::ConfiguredFeatureRef",
+								"attributes": [
+									{
+										"name": "until",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "1.18"
+											}
+										}
+									}
+								]
+							},
+							{
+								"kind": "reference",
+								"path": "::java::data::worldgen::feature::placement::PlacedFeatureRef",
+								"attributes": [
+									{
+										"name": "since",
+										"value": {
+											"kind": "literal",
+											"value": {
+												"kind": "string",
+												"value": "1.18"
+											}
+										}
+									}
+								]
+							}
+						]
+					}
+				}
+			]
+		},
+		"::java::data::worldgen::template_pool::CornersToCheck": {
+			"kind": "enum",
+			"enumKind": "string",
+			"values": [
+				{
+					"identifier": "Top",
+					"value": "top"
+				},
+				{
+					"identifier": "Bottom",
+					"value": "bottom"
+				},
+				{
+					"identifier": "All",
+					"value": "all"
+				}
+			]
+		},
+		"::java::util::InclusiveRange": {
+			"kind": "template",
+			"child": {
+				"kind": "union",
+				"members": [
+					{
+						"kind": "reference",
+						"path": "::java::util::T"
+					},
+					{
+						"kind": "list",
+						"item": {
+							"kind": "reference",
+							"path": "::java::util::T"
+						},
+						"lengthRange": {
+							"kind": 0,
+							"min": 2,
+							"max": 2
+						}
+					},
+					{
+						"kind": "struct",
+						"fields": [
+							{
+								"kind": "pair",
+								"key": "min_inclusive",
+								"type": {
+									"kind": "reference",
+									"path": "::java::util::T"
+								}
+							},
+							{
+								"kind": "pair",
+								"key": "max_inclusive",
+								"type": {
+									"kind": "reference",
+									"path": "::java::util::T"
+								}
+							}
+						]
+					}
+				]
+			},
+			"typeParams": [
+				{
+					"path": "::java::util::T"
+				}
+			]
 		}
 	},
 	"mcdoc/dispatcher": {
@@ -562,6 +1047,28 @@
 			"recipe": {
 				"kind": "reference",
 				"path": "::java::data::recipe::Recipe"
+			},
+			"worldgen/template_pool": {
+				"kind": "reference",
+				"path": "::java::data::worldgen::template_pool::TemplatePool"
+			}
+		},
+		"minecraft:template_pool_element": {
+			"feature_pool_element": {
+				"kind": "reference",
+				"path": "::java::data::worldgen::template_pool::FeatureElement"
+			},
+			"legacy_single_pool_element": {
+				"kind": "reference",
+				"path": "::java::data::worldgen::template_pool::SingleElement"
+			},
+			"list_pool_element": {
+				"kind": "reference",
+				"path": "::java::data::worldgen::template_pool::ListElement"
+			},
+			"single_pool_element": {
+				"kind": "reference",
+				"path": "::java::data::worldgen::template_pool::SingleElement"
 			}
 		}
 	}
