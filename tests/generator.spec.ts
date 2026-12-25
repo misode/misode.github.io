@@ -243,6 +243,47 @@ test.describe('Editing', () => {
 		await switchGenerator(page, 'loot', 'Loot Table', /\/loot-table\/$/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 	})
+
+	test('accepts a single corner count or a range for corner_constraint required_corners', async ({ page }) => {
+		await openGenerator(page, '/worldgen/template-pool/')
+		const source = page.locator('.popup-source textarea.source')
+		const pool = (requiredCorners: unknown) => ({
+			fallback: 'minecraft:empty',
+			elements: [{
+				weight: 1,
+				element: {
+					element_type: 'minecraft:single_pool_element',
+					projection: 'rigid',
+					location: 'minecraft:test',
+					corner_constraint: [{
+						density_function: 'minecraft:test',
+						acceptable_density: [0, 1],
+						required_corners: requiredCorners,
+					}],
+				},
+			}],
+		})
+		const requiredCorners = page.locator('.file-view.node-root .node:has(> .node-header > label > span:text-is("Required corners"))').first()
+		const validationError = page.locator('.icon-popup', { hasText: 'Expected' })
+
+		await source.fill(JSON.stringify(pool([1, 2]), null, 2))
+		await source.blur()
+		await expect(requiredCorners.locator('> .node-header > select')).toHaveValue('1')
+		await expect(requiredCorners.locator('> .node-header > input').first()).toHaveValue('1')
+		await expect(requiredCorners.locator('> .node-header > input').last()).toHaveValue('2')
+		await expect(validationError).toHaveCount(0)
+
+		await source.fill(JSON.stringify(pool(3), null, 2))
+		await source.blur()
+		await expect(requiredCorners.locator('> .node-header > select')).toHaveValue('0')
+		await expect(requiredCorners.locator('> .node-header > input')).toHaveCount(1)
+		await expect(requiredCorners.locator('> .node-header > input')).toHaveValue('3')
+		await expect(validationError).toHaveCount(0)
+
+		await source.fill(JSON.stringify(pool([1]), null, 2))
+		await source.blur()
+		await expect(validationError).toHaveCount(1)
+	})
 })
 
 test.describe('Presets', () => {

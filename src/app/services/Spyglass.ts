@@ -477,13 +477,51 @@ const initialize: core.ProjectInitializer = async (ctx) => {
 
 const VanillaMcdocUri = 'mcdoc://vanilla-mcdoc/symbols.json'
 
+const DensityPredicateTypeId = '::java::data::worldgen::template_pool::DensityPredicate'
+
+function patchVanillaMcdocTypeDef(id: string, typeDef: unknown): unknown {
+	if (id !== DensityPredicateTypeId || !typeDef || typeof typeDef !== 'object') {
+		return typeDef
+	}
+	const struct = typeDef as { kind?: unknown, fields?: unknown }
+	if (struct.kind !== 'struct' || !Array.isArray(struct.fields)) {
+		return typeDef
+	}
+	// `required_corners` can be a single integer or a `[min, max]` range of integers.
+	// vanilla-mcdoc currently only allows a single integer, so accept both here.
+	const fields = struct.fields.map(field => {
+		if (!field || typeof field !== 'object') {
+			return field
+		}
+		const pair = field as { kind?: unknown, key?: unknown, type?: unknown }
+		if (pair.kind !== 'pair' || pair.key !== 'required_corners') {
+			return field
+		}
+		return {
+			...pair,
+			type: {
+				kind: 'union',
+				members: [
+					pair.type,
+					{
+						kind: 'list',
+						item: pair.type,
+						lengthRange: { kind: 0, min: 2, max: 2 },
+					},
+				],
+			},
+		}
+	})
+	return { ...struct, fields }
+}
+
 function vanillaMcdocRegistrar(vanillaMcdoc: VanillaMcdocSymbols, logger: core.Logger): core.SymbolRegistrar {
 	return (symbols) => {
 		try {
 			const start = performance.now()
 			for (const [id, typeDef] of Object.entries(vanillaMcdoc.mcdoc)) {
 				symbols.query(VanillaMcdocUri, 'mcdoc', id).enter({
-					data: { data: { typeDef } },
+					data: { data: { typeDef: patchVanillaMcdocTypeDef(id, typeDef) as any } },
 					usage: { type: 'declaration' },
 				})
 			}
