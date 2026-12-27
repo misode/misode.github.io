@@ -29,6 +29,7 @@
   "convert.format.loot-table": "Loot Table",
   "convert.format.item-modifier": "Item Modifier",
   "convert.format.recipe-output": "Recipe Output",
+  "convert.error_min_version": "The converter is not available in versions before %0%",
   "convert.select": "-- select --",
   "convert.swap": "Swap",
   "copied": "Copied!",

@@ -2,9 +2,10 @@ import { Identifier, ItemStack, Json, NbtCompound, NbtString, NbtTag, StringRead
 import { route } from 'preact-router'
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks'
 import config from '../../config.json'
-import { Footer, Octicon } from '../components/index.js'
+import { ErrorPanel, Footer, Octicon, VersionSwitcher } from '../components/index.js'
 import { useLocale } from '../contexts/Locale.jsx'
 import { useTitle } from '../contexts/Title.jsx'
+import { useVersion } from '../contexts/Version.jsx'
 import { useActiveTimeout } from '../hooks/useActiveTimout.js'
 import { useLocalStorage } from '../hooks/useLocalStorage.js'
 import type { VersionId } from '../services/Versions.js'
@@ -15,12 +16,23 @@ import { jsonToNbt } from '../Utils.js'
 const FORMATS = ['give-command', 'loot-table', 'item-modifier', 'recipe-output'] as const
 type Format = typeof FORMATS[number]
 
+const MIN_VERSION = '1.20.5'
+
+export interface ConvertContext {
+	version: VersionId,
+}
+
+function newLootFormat(ctx: ConvertContext): boolean {
+	return checkVersion(ctx.version, '26.3')
+}
+
 interface Props {
 	path?: string,
 	formats?: string,
 }
 export function Convert({ formats }: Props) {
 	const {locale} = useLocale()
+	const { version, changeVersion } = useVersion()
 
 	const [source, setSource] = useState<Format>()
 	const [target, setTarget] = useState<Format>()
@@ -37,10 +49,12 @@ export function Convert({ formats }: Props) {
 
 	const supportedVersions = useMemo(() => {
 		return config.versions
-			.filter(v => checkVersion(v.id, '1.20.5'))
+			.filter(v => checkVersion(v.id, MIN_VERSION))
 			.map(v => v.id as VersionId)
 			.reverse()
 	}, [])
+
+	const versionSupported = checkVersion(version, MIN_VERSION)
 
 	const title = !source || !target
 		?	locale('title.convert')
@@ -54,21 +68,21 @@ export function Convert({ formats }: Props) {
 			return undefined
 		}
 		if (source === target) {
-			return (input: string) => input
+			return (input: string, _ctx: ConvertContext) => input
 		}
 		return CONVERSIONS[source][target]
 	}, [source, target])
 
 	const { output, error } = useMemo(() => {
-		if (!convertFn) {
+		if (!convertFn || !versionSupported) {
 			return { output: '' }
 		}
 		try {
-			return { output: convertFn(input) }
+			return { output: convertFn(input, { version }) }
 		} catch (e) {
 			return { output: '', error: e instanceof Error ? e : undefined }
 		}
-	}, [convertFn, input])
+	}, [convertFn, input, version, versionSupported])
 
 	const changeSource = useCallback((newSource: Format) => {
 		setSource(newSource)
@@ -111,12 +125,15 @@ export function Convert({ formats }: Props) {
 
 	return <main>
 		<div class="legacy-container">
-			<div class="flex my-4 justify-center">
+			<div class="flex my-4 items-center justify-center relative">
 				<FormatSelect value={source} onChange={changeSource} />
 				<button class="mx-3 tooltipped tip-s" aria-label={locale('convert.swap')} onClick={onSwap}>{Octicon.arrow_switch}</button>
 				<FormatSelect value={target} onChange={changeTarget} />
+				<div class="absolute right-0">
+					<VersionSwitcher value={version} onChange={changeVersion} allowed={supportedVersions} />
+				</div>
 			</div>
-			<div class="flex">
+			{versionSupported ? <div class="flex">
 				<div class="relative w-full mr-2">
 					<textarea class="convert-textarea block resize-none w-full font-mono text-sm px-2 py-1 rounded" value={input} onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)}></textarea>
 					{error && <div class="convert-error absolute bottom-0 left-0 w-full p-2 pr-6">{error.message}</div>}
@@ -125,7 +142,7 @@ export function Convert({ formats }: Props) {
 					<textarea class="convert-textarea block resize-none w-full font-mono text-sm px-2 py-1 rounded" value={output} readonly></textarea>
 					<button class={`absolute top-0 right-0 m-4 mr-5 tooltipped tip-s ${copyActive ? 'status-icon active' : ''}`} aria-label={locale(copyActive ? 'copied' : 'copy')} onClick={onCopyOutput}>{copyActive ? Octicon.check : Octicon.copy}</button>
 				</div>
-			</div>
+			</div> : <ErrorPanel error={locale('convert.error_min_version', MIN_VERSION)} reportable={false} />}
 		</div>
 		<Footer />
 	</main>
@@ -143,80 +160,80 @@ function FormatSelect({ value, onChange }: FormatSelectProps) {
 	</select>
 }
 
-const CONVERSIONS: Record<Format, Partial<Record<Format, (input: string) => string>>> = {
+const CONVERSIONS: Record<Format, Partial<Record<Format, (input: string, ctx: ConvertContext) => string>>> = {
 	'give-command': {
-		'loot-table': (input) => {
+		'loot-table': (input, ctx) => {
 			const itemStack = parseGiveCommand(new StringReader(input))
-			const lootTable = createLootTable(itemStack)
+			const lootTable = createLootTable(itemStack, ctx)
 			return JSON.stringify(lootTable, null, 2)
 		},
-		'item-modifier': (input) => {
+		'item-modifier': (input, ctx) => {
 			const itemStack = parseGiveCommand(new StringReader(input))
-			const itemModifier = createItemModifier(itemStack)
+			const itemModifier = createItemModifier(itemStack, ctx)
 			return JSON.stringify(itemModifier, null, 2)
 		},
-		'recipe-output': (input) => {
+		'recipe-output': (input, _ctx) => {
 			const itemStack = parseGiveCommand(new StringReader(input))
 			const recipe = createRecipe(itemStack)
 			return JSON.stringify(recipe, null, 2)
 		},
 	},
 	'loot-table': {
-		'give-command': (input) => {
+		'give-command': (input, ctx) => {
 			const lootTable = JSON.parse(input)
-			const itemStack = getItemFromLootTable(lootTable)
+			const itemStack = getItemFromLootTable(lootTable, ctx)
 			return `give @s ${stringifyItemStack(itemStack)}`
 		},
-		'item-modifier': (input) => {
+		'item-modifier': (input, ctx) => {
 			// TODO: preserve more of the loot functions
 			const lootTable = JSON.parse(input)
-			const itemStack = getItemFromLootTable(lootTable)
-			const itemModifier = createItemModifier(itemStack)
+			const itemStack = getItemFromLootTable(lootTable, ctx)
+			const itemModifier = createItemModifier(itemStack, ctx)
 			return JSON.stringify(itemModifier, null, 2)
 		},
-		'recipe-output': (input) => {
+		'recipe-output': (input, ctx) => {
 			const lootTable = JSON.parse(input)
-			const itemStack = getItemFromLootTable(lootTable)
+			const itemStack = getItemFromLootTable(lootTable, ctx)
 			const recipe = createRecipe(itemStack)
 			return JSON.stringify(recipe, null, 2)
 		},
 	},
 	'item-modifier': {
-		'give-command': (input) => {
+		'give-command': (input, ctx) => {
 			const itemModifier = JSON.parse(input)
-			const itemStack = getItemFromItemModifier(itemModifier)
+			const itemStack = getItemFromItemModifier(itemModifier, ctx)
 			return `give @s ${stringifyItemStack(itemStack)}`
 		},
-		'loot-table': (input) => {
+		'loot-table': (input, ctx) => {
 			// TODO: preserve more of the loot functions
 			const itemModifier = JSON.parse(input)
-			const itemStack = getItemFromItemModifier(itemModifier)
-			const lootTable = createLootTable(itemStack)
+			const itemStack = getItemFromItemModifier(itemModifier, ctx)
+			const lootTable = createLootTable(itemStack, ctx)
 			return JSON.stringify(lootTable, null, 2)
 		},
-		'recipe-output': (input) => {
+		'recipe-output': (input, ctx) => {
 			const itemModifier = JSON.parse(input)
-			const itemStack = getItemFromItemModifier(itemModifier)
+			const itemStack = getItemFromItemModifier(itemModifier, ctx)
 			const recipe = createRecipe(itemStack)
 			return JSON.stringify(recipe, null, 2)
 		},
 	},
 	'recipe-output': {
-		'give-command': (input) => {
+		'give-command': (input, _ctx) => {
 			const recipe = JSON.parse(input)
 			const itemStack = getRecipeOutput(recipe)
 			return `give @s ${stringifyItemStack(itemStack)}`
 		},
-		'loot-table': (input) => {
+		'loot-table': (input, ctx) => {
 			const recipe = JSON.parse(input)
 			const itemStack = getRecipeOutput(recipe)
-			const lootTable = createLootTable(itemStack)
+			const lootTable = createLootTable(itemStack, ctx)
 			return JSON.stringify(lootTable, null, 2)
 		},
-		'item-modifier': (input) => {
+		'item-modifier': (input, ctx) => {
 			const recipe = JSON.parse(input)
 			const itemStack = getRecipeOutput(recipe)
-			const itemModifier = createItemModifier(itemStack)
+			const itemModifier = createItemModifier(itemStack, ctx)
 			return JSON.stringify(itemModifier, null, 2)
 		},
 	},
@@ -300,37 +317,49 @@ function parseIdentifier(reader: StringReader) {
 	return Identifier.parse(result)
 }
 
-function createLootTable(item: ItemStack) {
-	const functions = createLootFunctions(item)
+function createLootTable(item: ItemStack, ctx: ConvertContext) {
+	const newLoot = newLootFormat(ctx)
+	const functions = createLootFunctions(item, ctx)
+	const entry: Record<string, unknown> = {
+		type: 'minecraft:item',
+		name: item.id.toString(),
+	}
+	if (functions.length > 0) {
+		entry[newLoot ? 'modifier' : 'functions'] = functions
+	}
 	return {
 		pools: [
 			{
 				rolls: 1,
-				entries: [
-					{
-						type: 'minecraft:item',
-						name: item.id.toString(),
-						functions: functions.length > 0 ? functions : undefined,
-					},
-				],
+				entries: [entry],
 			},
 		],
 	}
 }
 
-function createItemModifier(item: ItemStack) {
-	const functions = createLootFunctions(item)
+function createItemModifier(item: ItemStack, ctx: ConvertContext) {
+	const newLoot = newLootFormat(ctx)
+	const functions = createLootFunctions(item, ctx)
 	if (!item.id.is('air')) {
-		functions.unshift({ function: 'minecraft:set_item', item: item.id.toString() })
+		functions.unshift(newLoot
+			? { type: 'minecraft:set_item', item: item.id.toString() }
+			: { function: 'minecraft:set_item', item: item.id.toString() })
+	}
+	if (newLoot) {
+		return functions.length === 1 ? functions[0] : {
+			type: 'minecraft:sequence',
+			functions,
+		}
 	}
 	return functions.length === 1 ? functions[0] : functions
 }
 
-function createLootFunctions(item: ItemStack): Record<string, unknown>[] {
-	const functions = []
+function createLootFunctions(item: ItemStack, ctx: ConvertContext): Record<string, unknown>[] {
+	const typeKey = newLootFormat(ctx) ? 'type' : 'function'
+	const functions: Record<string, unknown>[] = []
 	if (item.components.size > 0) {
 		functions.push({
-			function: 'minecraft:set_components',
+			[typeKey]: 'minecraft:set_components',
 			components: Object.fromEntries([...item.components.entries()].map(([key, value]) => {
 				return [key, value.toSimplifiedJson()]
 			})),
@@ -338,7 +367,7 @@ function createLootFunctions(item: ItemStack): Record<string, unknown>[] {
 	}
 	if (item.count > 1) {
 		functions.push({
-			function: 'minecraft:set_count',
+			[typeKey]: 'minecraft:set_count',
 			count: item.count,
 		})
 	}
@@ -353,14 +382,40 @@ function createRecipe(item: ItemStack) {
 	}
 }
 
-function getItemFromItemModifier(data: unknown): ItemStack {
-	const functions = Array.isArray(data)
-		? Json.readArray(data, e => Json.readObject(e) ?? {}) ?? []
-		: [Json.readObject(data) ?? {}]
-	return getItemFromLootFunctions(functions)
+function getLootFunctionType(fn: Record<string, unknown>, ctx: ConvertContext) {
+	const newLoot = newLootFormat(ctx)
+	const type = newLoot
+		? Json.readString(fn.type) ?? Json.readString(fn.function)
+		: Json.readString(fn.function) ?? Json.readString(fn.type)
+	return type?.replace(/^minecraft:/, '')
 }
 
-function getItemFromLootTable(data: unknown): ItemStack {
+function getLootFunctions(value: unknown, ctx: ConvertContext): Record<string, unknown>[] {
+	if (Array.isArray(value)) {
+		return value.flatMap(e => getLootFunctions(e, ctx))
+	}
+	const fn = Json.readObject(value)
+	if (!fn) {
+		return []
+	}
+	if (getLootFunctionType(fn, ctx) === 'sequence') {
+		return getLootFunctions(fn.functions, ctx)
+	}
+	return [fn]
+}
+
+function getLootFunctionsFromObject(obj: Record<string, unknown>, ctx: ConvertContext) {
+	const newLoot = newLootFormat(ctx)
+	const functions = getLootFunctions(obj.functions, ctx)
+	const modifiers = getLootFunctions(obj.modifier, ctx)
+	return newLoot ? [...modifiers, ...functions] : [...functions, ...modifiers]
+}
+
+function getItemFromItemModifier(data: unknown, ctx: ConvertContext): ItemStack {
+	return getItemFromLootFunctions(getLootFunctions(data, ctx), ctx)
+}
+
+function getItemFromLootTable(data: unknown, ctx: ConvertContext): ItemStack {
 	const root = Json.readObject(data) ?? {}
 	const pools = Json.readArray(root.pools, e => Json.readObject(e) ?? {}) ?? []
 	if (pools.length === 0) {
@@ -381,19 +436,19 @@ function getItemFromLootTable(data: unknown): ItemStack {
 		throw new Error('Expected "name"')
 	}
 	const functions = [
-		...Json.readArray(entry.functions, e => Json.readObject(e) ?? {}) ?? [],
-		...Json.readArray(pool.functions, e => Json.readObject(e) ?? {}) ?? [],
-		...Json.readArray(root.functions, e => Json.readObject(e) ?? {}) ?? [],
+		...getLootFunctionsFromObject(entry, ctx),
+		...getLootFunctionsFromObject(pool, ctx),
+		...getLootFunctionsFromObject(root, ctx),
 	]
-	return getItemFromLootFunctions(functions, name)
+	return getItemFromLootFunctions(functions, ctx, name)
 }
 
-function getItemFromLootFunctions(functions: Record<string, unknown>[], initialItem?: string) {
+function getItemFromLootFunctions(functions: Record<string, unknown>[], ctx: ConvertContext, initialItem?: string) {
 	let item = initialItem
 	let count = 1
 	const components = new Map<string, NbtTag>()
 	for (const fn of functions) {
-		const type = Json.readString(fn.function)?.replace(/^minecraft:/, '')
+		const type = getLootFunctionType(fn, ctx)
 		switch (type) {
 			case 'set_item':
 				item = Json.readString(fn.item) ?? item
@@ -416,7 +471,7 @@ function getItemFromLootFunctions(functions: Record<string, unknown>[], initialI
 
 function getRecipeOutput(data: unknown) {
 	const root = Json.readObject(data) ?? {}
-	const result = Json.readObject(root.result) ?? {}
+	const result = Json.readObject(root.result) ?? { id: Json.readString(root.result) ?? 'air' }
 	const id = Json.readString(result.id) ?? 'air'
 	const count = Json.readInt(result.count) ?? 1
 	const components = new Map()
