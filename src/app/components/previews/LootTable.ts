@@ -124,7 +124,7 @@ function shuffle<T>(array: T[], ctx: LootContext) {
 }
 
 function generateTable(table: any, consumer: ItemConsumer, ctx: LootContext) {
-	if (!Array.isArray(table.pools)) {
+	if (!isObject(table) || !Array.isArray(table.pools)) {
 		return
 	}
 	const tableConsumer = decorateFunction(table.modifier ?? table.functions, consumer, ctx)
@@ -254,7 +254,9 @@ function createItem(entry: any, consumer: ItemConsumer, ctx: LootContext) {
 			const lootTables = getHomogeneousList(entry.value ?? entry.name, ctx.getLootTableTag)
 			for (const lootTable of lootTables) {
 				const table = ctx.getLootTable(lootTable)
-				generateTable(table, entryConsumer, ctx)
+				if (table !== undefined) {
+					generateTable(table, entryConsumer, ctx)
+				}
 			}
 			break
 		case 'dynamic':
