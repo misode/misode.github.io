@@ -413,25 +413,8 @@
 			]
 		},
 		"::java::data::loot::LootCondition": {
-			"kind": "struct",
-			"fields": [
-				{
-					"kind": "pair",
-					"key": "condition",
-					"optional": true,
-					"type": {
-						"kind": "string"
-					}
-				},
-				{
-					"kind": "pair",
-					"key": "invert",
-					"optional": true,
-					"type": {
-						"kind": "boolean"
-					}
-				}
-			]
+			"kind": "reference",
+			"path": "::java::data::loot::condition::LootCondition"
 		},
 		"::java::data::item_modifier::ItemModifier": {
 			"kind": "union",
@@ -547,6 +530,636 @@
 					}
 				}
 			]
+		},
+		"::java::data::loot::condition::LootCondition": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"key": "condition",
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "since",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "1.16"
+									}
+								}
+							},
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "loot_condition_type"
+									}
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "spread",
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "dispatcher",
+						"parallelIndices": [
+							{
+								"kind": "dynamic",
+								"accessor": [
+									"condition"
+								]
+							}
+						],
+						"registry": "minecraft:loot_condition"
+					}
+				},
+				{
+					"kind": "pair",
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"key": "type",
+					"type": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "loot_condition_type"
+									}
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "spread",
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					],
+					"type": {
+						"kind": "dispatcher",
+						"parallelIndices": [
+							{
+								"kind": "dynamic",
+								"accessor": [
+									"type"
+								]
+							}
+						],
+						"registry": "minecraft:loot_condition"
+					}
+				}
+			]
+		},
+		"::java::data::loot::condition::AllOf": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "terms",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::predicate::PredicateListRef"
+					}
+				}
+			]
+		},
+		"::java::data::loot::condition::AnyOf": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "terms",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::predicate::PredicateListRef"
+					}
+				}
+			]
+		},
+		"::java::data::loot::condition::EntityProperties": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "entity",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::loot::EntityTarget",
+						"attributes": [
+							{
+								"name": "suggest",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "this"
+									}
+								}
+							}
+						]
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "predicate",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::advancement::predicate::EntityPredicate"
+					}
+				}
+			]
+		},
+		"::java::data::loot::condition::Inverted": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "term",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::predicate::PredicateRef"
+					}
+				}
+			]
+		},
+		"::java::data::loot::condition::LocationCheck": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "offsetX",
+					"optional": true,
+					"type": {
+						"kind": "int"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "offsetY",
+					"optional": true,
+					"type": {
+						"kind": "int"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "offsetZ",
+					"optional": true,
+					"type": {
+						"kind": "int"
+					}
+				},
+				{
+					"kind": "pair",
+					"key": "predicate",
+					"type": {
+						"kind": "reference",
+						"path": "::java::data::advancement::predicate::LocationPredicate"
+					}
+				}
+			]
+		},
+		"::java::data::loot::condition::RandomChance": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "chance",
+					"type": {
+						"kind": "float"
+					}
+				}
+			]
+		},
+		"::java::data::loot::EntityTarget": {
+			"kind": "enum",
+			"enumKind": "string",
+			"values": [
+				{
+					"identifier": "This",
+					"value": "this"
+				},
+				{
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21"
+								}
+							}
+						}
+					],
+					"identifier": "Killer",
+					"value": "killer"
+				},
+				{
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21"
+								}
+							}
+						}
+					],
+					"identifier": "Attacker",
+					"value": "attacker"
+				},
+				{
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21"
+								}
+							}
+						}
+					],
+					"identifier": "DirectKiller",
+					"value": "direct_killer"
+				},
+				{
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21"
+								}
+							}
+						}
+					],
+					"identifier": "DirectAttacker",
+					"value": "direct_attacker"
+				},
+				{
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21"
+								}
+							}
+						}
+					],
+					"identifier": "KillerPlayer",
+					"value": "killer_player"
+				},
+				{
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21"
+								}
+							}
+						}
+					],
+					"identifier": "AttackingPlayer",
+					"value": "attacking_player"
+				},
+				{
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21.9"
+								}
+							}
+						}
+					],
+					"identifier": "TargetEntity",
+					"value": "target_entity"
+				},
+				{
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.21.9"
+								}
+							}
+						}
+					],
+					"identifier": "InteractingEntity",
+					"value": "interacting_entity"
+				}
+			]
+		},
+		"::java::data::predicate::Predicate": {
+			"kind": "union",
+			"members": [
+				{
+					"kind": "reference",
+					"path": "::java::data::loot::LootCondition"
+				},
+				{
+					"kind": "list",
+					"item": {
+						"kind": "reference",
+						"path": "::java::data::loot::LootCondition"
+					},
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "1.16"
+								}
+							}
+						},
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					]
+				}
+			]
+		},
+		"::java::data::predicate::PredicateListRef": {
+			"kind": "union",
+			"members": [
+				{
+					"kind": "list",
+					"item": {
+						"kind": "reference",
+						"path": "::java::data::loot::LootCondition"
+					}
+				},
+				{
+					"kind": "string",
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						},
+						{
+							"name": "id",
+							"value": {
+								"kind": "tree",
+								"values": {
+									"registry": {
+										"kind": "literal",
+										"value": {
+											"kind": "string",
+											"value": "predicate"
+										}
+									},
+									"tags": {
+										"kind": "literal",
+										"value": {
+											"kind": "string",
+											"value": "allowed"
+										}
+									}
+								}
+							}
+						}
+					]
+				},
+				{
+					"kind": "reference",
+					"path": "::java::data::loot::LootCondition",
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						}
+					]
+				}
+			]
+		},
+		"::java::data::predicate::PredicateRef": {
+			"kind": "union",
+			"members": [
+				{
+					"kind": "reference",
+					"path": "::java::data::predicate::Predicate"
+				},
+				{
+					"kind": "string",
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.3"
+								}
+							}
+						},
+						{
+							"name": "id",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "predicate"
+								}
+							}
+						}
+					]
+				}
+			]
+		},
+		"::java::data::advancement::predicate::EntityPredicate": {
+			"kind": "union",
+			"members": [
+				{
+					"kind": "reference",
+					"path": "::java::data::advancement::predicate::OldEntityPredicate",
+					"attributes": [
+						{
+							"name": "until",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.2"
+								}
+							}
+						}
+					]
+				},
+				{
+					"kind": "reference",
+					"path": "::java::data::advancement::predicate::EntitySubPredicateMap",
+					"attributes": [
+						{
+							"name": "since",
+							"value": {
+								"kind": "literal",
+								"value": {
+									"kind": "string",
+									"value": "26.2"
+								}
+							}
+						}
+					]
+				}
+			]
+		},
+		"::java::data::advancement::predicate::OldEntityPredicate": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "type",
+					"optional": true,
+					"type": {
+						"kind": "string"
+					}
+				}
+			]
+		},
+		"::java::data::advancement::predicate::EntitySubPredicateMap": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": {
+						"kind": "string",
+						"attributes": [
+							{
+								"name": "id",
+								"value": {
+									"kind": "literal",
+									"value": {
+										"kind": "string",
+										"value": "entity_sub_predicate_type"
+									}
+								}
+							}
+						]
+					},
+					"type": {
+						"kind": "dispatcher",
+						"parallelIndices": [
+							{
+								"kind": "dynamic",
+								"accessor": [
+									{
+										"keyword": "key"
+									}
+								]
+							}
+						],
+						"registry": "minecraft:entity_sub_predicate"
+					}
+				}
+			]
+		},
+		"::java::data::advancement::predicate::LocationPredicate": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "biomes",
+					"optional": true,
+					"type": {
+						"kind": "list",
+						"item": {
+							"kind": "string"
+						}
+					}
+				}
+			]
 		}
 	},
 	"mcdoc/dispatcher": {
@@ -562,6 +1175,66 @@
 			"recipe": {
 				"kind": "reference",
 				"path": "::java::data::recipe::Recipe"
+			},
+			"predicate": {
+				"kind": "reference",
+				"path": "::java::data::predicate::Predicate"
+			}
+		},
+		"minecraft:loot_condition": {
+			"all_of": {
+				"kind": "reference",
+				"path": "::java::data::loot::condition::AllOf",
+				"attributes": [
+					{
+						"name": "since",
+						"value": {
+							"kind": "literal",
+							"value": {
+								"kind": "string",
+								"value": "1.20"
+							}
+						}
+					}
+				]
+			},
+			"any_of": {
+				"kind": "reference",
+				"path": "::java::data::loot::condition::AnyOf",
+				"attributes": [
+					{
+						"name": "since",
+						"value": {
+							"kind": "literal",
+							"value": {
+								"kind": "string",
+								"value": "1.20"
+							}
+						}
+					}
+				]
+			},
+			"entity_properties": {
+				"kind": "reference",
+				"path": "::java::data::loot::condition::EntityProperties"
+			},
+			"inverted": {
+				"kind": "reference",
+				"path": "::java::data::loot::condition::Inverted"
+			},
+			"location_check": {
+				"kind": "reference",
+				"path": "::java::data::loot::condition::LocationCheck"
+			},
+			"random_chance": {
+				"kind": "reference",
+				"path": "::java::data::loot::condition::RandomChance"
+			}
+		},
+		"minecraft:entity_sub_predicate": {
+			"player": {
+				"kind": "struct",
+				"fields": []
 			}
 		}
 	}

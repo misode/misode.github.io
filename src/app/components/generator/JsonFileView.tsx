@@ -4,7 +4,7 @@ import type { JsonNode } from '@spyglassmc/json'
 import { JsonFileNode } from '@spyglassmc/json'
 import { useCallback, useMemo } from 'preact/hooks'
 import { useSpyglass } from '../../contexts/Spyglass.jsx'
-import { getRootType, simplifyType } from './McdocHelpers.js'
+import { cloneJsonNode, getRootType, reconcileEdit, simplifyType } from './McdocHelpers.js'
 import type { McdocContext } from './McdocRenderer.jsx'
 import { McdocRoot } from './McdocRenderer.jsx'
 
@@ -16,24 +16,7 @@ type JsonFileViewProps = {
 export function JsonFileView({ file, node, onEdit }: JsonFileViewProps) {
 	const { service } = useSpyglass()
 
-	const makeEdit = useCallback((edit: (range: Range) => JsonNode | undefined) => {
-		if (!service) {
-			return
-		}
-		onEdit((fileNode) => {
-			const jsonFile = fileNode.children[0]
-			if (JsonFileNode.is(jsonFile)) {
-				const original = jsonFile.children[0]
-				const newNode = edit(original.range)
-				if (newNode !== undefined) {
-					newNode.parent = fileNode
-					fileNode.children[0] = newNode
-				}
-			}
-		})
-	}, [service, onEdit])
-
-	const ctx = useMemo<McdocContext | undefined>(() => {
+	const checkerCtx = useMemo(() => {
 		if (!service) {
 			return undefined
 		}
@@ -42,29 +25,55 @@ export function JsonFileView({ file, node, onEdit }: JsonFileViewProps) {
 			...file.node.checkerErrors ?? [],
 			...file.node.linterErrors ?? [],
 		]
-		const checkerCtx = service.getCheckerContext(file.doc, errors, file.node)
-		return { ...checkerCtx, makeEdit }
-	}, [file, service, makeEdit])
+		return service.getCheckerContext(file.doc, errors, file.node)
+	}, [file, service])
 
 	const resourceType = useMemo(() => {
 		if (file.doc.uri.endsWith('/pack.mcmeta')) {
 			return 'pack_mcmeta'
 		}
-		if (ctx === undefined) {
+		if (!checkerCtx) {
 			return undefined
 		}
-		const res = dissectUri(file.doc.uri, ctx)
+		const res = dissectUri(file.doc.uri, checkerCtx)
 		return res?.category
-	}, [file, ctx])
+	}, [file, checkerCtx])
+
+	const rootType = useMemo(() => {
+		return resourceType ? getRootType(resourceType) : undefined
+	}, [resourceType])
+
+	const makeEdit = useCallback((edit: (range: Range) => JsonNode | undefined) => {
+		if (!service) {
+			return
+		}
+		onEdit((fileNode) => {
+			const jsonFile = fileNode.children[0]
+			if (JsonFileNode.is(jsonFile)) {
+				const node = jsonFile.children[0]
+				const oldNode = cloneJsonNode(node)
+				const newNode = edit(node.range)
+				if (newNode !== undefined) {
+					if (rootType && checkerCtx) {
+						reconcileEdit(rootType, checkerCtx, oldNode, newNode)
+					}
+					newNode.parent = fileNode
+					fileNode.children[0] = newNode
+				}
+			}
+		})
+	}, [service, onEdit, rootType, checkerCtx])
+
+	const ctx = useMemo<McdocContext | undefined>(() => {
+		return checkerCtx ? { ...checkerCtx, makeEdit } : undefined
+	}, [checkerCtx, makeEdit])
 
 	const mcdocType = useMemo(() => {
-		if (!ctx || !resourceType) {
+		if (!ctx || !rootType) {
 			return undefined
 		}
-		const rootType = getRootType(resourceType)
-		const type = simplifyType(rootType, ctx)
-		return type
-	}, [resourceType, ctx])
+		return simplifyType(rootType, ctx)
+	}, [rootType, ctx])
 
 	return <div class="file-view node-root" data-category={getCategory(resourceType)}>
 		{(ctx && mcdocType) && <McdocRoot type={mcdocType} node={node} ctx={ctx} />}

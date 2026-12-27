@@ -18,6 +18,9 @@
 		"generic",
 		"gift"
 	],
+	"entity_sub_predicate_type": [
+		"player"
+	],
 	"item": [
 		"bone",
 		"diamond",
@@ -31,12 +34,23 @@
 		"stick",
 		"stone"
 	],
+	"loot_condition_type": [
+		"all_of",
+		"any_of",
+		"entity_properties",
+		"inverted",
+		"location_check",
+		"random_chance"
+	],
 	"loot_table": [
 		"chests/abandoned_mineshaft",
 		"chests/simple_dungeon",
 		"chests/village/village_blacksmith",
 		"entities/zombie",
 		"gameplay/fishing"
+	],
+	"predicate": [
+		"tool/can_shear"
 	],
 	"recipe": [
 		"iron_pickaxe",
