@@ -217,7 +217,7 @@ function StringHead({ type, optional, excludeStrings, node, ctx }: Props<StringT
 			{completions.length > 0 && <datalist id={datalistId}>
 				{completions.map(c => <option>{c.value}</option>)}
 			</datalist>}
-			<input class={colorKind === 'hex_rgb' ? 'short-input' : idRegistry ? 'long-input' : ''} value={value ?? ''} onInput={(e) => setValue((e.target as HTMLInputElement).value)} onBlur={onCommitValue} onSubmit={onCommitValue} onKeyDown={(e) => {if (e.key === 'Enter') onCommitValue()}} list={completions.length > 0 ? datalistId : undefined} />
+			<input class={colorKind === 'hex_rgb' ? 'short-input' : idRegistry ? 'long-input' : ''} value={value ?? ''} onInput={(e) => setValue((e.target as HTMLInputElement).value)} onChange={onCommitValue} onSubmit={onCommitValue} onKeyDown={(e) => {if (e.key === 'Enter') onCommitValue()}} list={completions.length > 0 ? datalistId : undefined} />
 			{value && gen && <a href={`/${gen.url}/?preset=${value?.replace(/^minecraft:/, '')}`} class="tooltipped tip-se" aria-label={locale('follow_reference')}>
 				{Octicon.link_external}
 			</a>}
@@ -363,7 +363,7 @@ function NumericHead({ type, node, ctx }: Props<NumericType | LongType>) {
 	}, [type, onChangeValue])
 
 	return <>
-		<input class="short-input" type="number" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} onBlur={onCommitValue} onSubmit={onCommitValue} onKeyDown={(e) => {if (e.key === 'Enter') onCommitValue()}} />
+		<input class="short-input" type="number" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} onChange={onCommitValue} onSubmit={onCommitValue} onKeyDown={(e) => {if (e.key === 'Enter') onCommitValue()}} />
 		{colorKind && <>
 			<input class="short-input" type="color" value={intToHexRgb(nodeValue)} onChange={(e) => onChangeColor((e.target as HTMLInputElement).value)} />
 			<button class="tooltipped tip-se" aria-label={locale('generate_new_color')} onClick={onRandomColor}>{Octicon.sync}</button>
@@ -388,7 +388,7 @@ function BooleanHead({ node, ctx }: Props) {
 				value: newValue,
 			}
 		})
-	}, [node, ctx, value]) 
+	}, [node, ctx, value])
 
 	return <>
 		<button class={value === false ? 'selected' : ''} onClick={() => onSelect(false)}>False</button>
@@ -749,7 +749,7 @@ function DynamicField({ pair, index, field, fieldKey, isToggled, expand, collaps
 	const isCollapsed = canToggle && (isToggled === false || (isToggled === undefined && (node.children.length - node.children.length) > 20))
 	const childType = simplifyType(field.type, ctx, { key: pair.key, parent: node })
 	const category = getCategory(field.type)
-	
+
 	const makeFieldEdit = useCallback<MakeEdit>((edit) => {
 		ctx.makeEdit(() => {
 			const newChild = edit(child?.range ?? core.Range.create(pair.range.end))
@@ -770,7 +770,7 @@ function DynamicField({ pair, index, field, fieldKey, isToggled, expand, collaps
 	const fieldCtx = useMemo(() => {
 		return { ...ctx, makeEdit: makeFieldEdit }
 	}, [ctx, makeFieldEdit])
-	
+
 	return <div class="node" data-category={category}>
 		<div class="node-header">
 			<Errors type={childType} node={child} ctx={ctx} />
@@ -1273,7 +1273,7 @@ function Errors({ type, node, ctx }: ErrorsProps) {
 	}, [type, node, ctx])
 
 	return <>
-		{errors.map(e => <ErrorIndicator error={e} />)}	
+		{errors.map(e => <ErrorIndicator error={e} />)}
 	</>
 }
 
@@ -1310,7 +1310,7 @@ function useToggles() {
 			setToggleState(state => new Map(state.set(key, false)))
 		}
 	}, [])
-	
+
 	const isToggled = useCallback((key: string) => {
 		if (!(toggleState instanceof Map)) return false
 		return toggleState.get(key) ?? toggleAll
