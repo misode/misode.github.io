@@ -37,5 +37,5 @@ export function FileView({ file, onEdit }: FileViewProps) {
 		return <JsonFileView file={file} node={fileNode.children[0]} onEdit={onEdit} />
 	}
 
-	return <ErrorPanel error={`Cannot view file ${file.doc.uri}`} />
+	return <ErrorPanel error={`Cannot view file ${file.doc.uri} type ${fileNode?.type}`} />
 }
