@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '@playwright/test'
+import { TextReader, Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from '@zip.js/zip.js'
 import lz from 'lz-string'
 import { fixturePresets, mockGeneratorResources } from './fixtures'
 
@@ -447,6 +448,34 @@ test.describe('Versions', () => {
 })
 
 test.describe('Projects', () => {
+	test('opens and edits a JSON file in a project with a PNG icon', async ({ page }) => {
+		await openGenerator(page)
+		const panel = await openProjectPanel(page)
+		const projectMenu = page.locator('.project-controls > .btn-menu').nth(1)
+		await projectMenu.locator('.btn').first().click()
+		await projectMenu.locator('.btn-group .btn', { hasText: 'New project' }).click()
+		const modal = page.locator('.modal.project-creation')
+		const archive = new ZipWriter(new Uint8ArrayWriter(), { level: 0, useWebWorkers: false })
+		await archive.add('pack.png', new Uint8ArrayReader(Buffer.from(
+			'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBo0AAAAASUVORK5CYII=',
+			'base64',
+		)))
+		await archive.add('data/test/loot_table/with_icon.json', new TextReader('{"type":"minecraft:chest"}'))
+		await modal.locator('input[type="file"]').setInputFiles({
+			name: 'pack with icon.zip',
+			mimeType: 'application/zip',
+			buffer: Buffer.from(await archive.close()),
+		})
+		await modal.locator('.btn', { hasText: 'Create!' }).click()
+		await expect(modal).toBeHidden()
+
+		await expect(panel.locator('.entry', { hasText: 'pack.png' })).toBeVisible()
+		await panel.locator('.entry', { hasText: 'with_icon.json' }).click()
+		await expect(page.locator('.file-view.node-root')).toBeVisible()
+		await expectSourceJson(page, { type: 'minecraft:chest' })
+		await editType(page, 'minecraft:entity')
+	})
+
 	test('creates, switches, saves to, and deletes projects', async ({ page }) => {
 		await openGenerator(page)
 		await editType(page, 'minecraft:chest')
