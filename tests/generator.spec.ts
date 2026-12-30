@@ -243,6 +243,30 @@ test.describe('Editing', () => {
 		await switchGenerator(page, 'loot', 'Loot Table', /\/loot-table\/$/)
 		await expectSourceJson(page, { type: 'minecraft:chest' })
 	})
+
+	test('keeps editing after blurring an unchanged numeric field', async ({ page }) => {
+		await openGenerator(page, '/loot-table/?preset=chests/simple_dungeon')
+		const rolls = page.locator('.file-view.node-root input[type="number"]').first()
+		await expect(rolls).toHaveValue('1')
+
+		await rolls.fill('2')
+		await rolls.press('Enter')
+		await expect.poll(async () => {
+			const source = await readSourceJson(page) as { pools?: { rolls?: number }[] }
+			return source.pools?.[0]?.rolls
+		}).toBe(2)
+
+		await rolls.click()
+		await rolls.press('Tab')
+
+		await rolls.fill('3')
+		await rolls.press('Enter')
+		await expect.poll(async () => {
+			const source = await readSourceJson(page) as { pools?: { rolls?: number }[] }
+			return source.pools?.[0]?.rolls
+		}).toBe(3)
+		await expect(page.locator('.error-panel')).toHaveCount(0)
+	})
 })
 
 test.describe('Presets', () => {

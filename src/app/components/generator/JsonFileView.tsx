@@ -57,8 +57,8 @@ export function JsonFileView({ file, node, onEdit }: JsonFileViewProps) {
 					if (rootType && checkerCtx) {
 						reconcileEdit(rootType, checkerCtx, oldNode, newNode)
 					}
-					newNode.parent = fileNode
-					fileNode.children[0] = newNode
+					newNode.parent = jsonFile
+					jsonFile.children[0] = newNode
 				}
 			}
 		})
