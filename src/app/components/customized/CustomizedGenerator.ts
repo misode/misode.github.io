@@ -2,6 +2,7 @@ import { Identifier } from 'deepslate'
 import type { BlockStateData } from '../../services/DataFetcher.js'
 import { fetchAllPresets, fetchBlockStates } from '../../services/DataFetcher.js'
 import type { VersionId } from '../../services/Versions.js'
+import { checkVersion } from '../../services/Versions.js'
 import { deepClone, deepEqual } from '../../Utils.js'
 import type { CustomizedOreModel } from './CustomizedModel.js'
 import { CustomizedModel } from './CustomizedModel.js'
@@ -9,7 +10,7 @@ import { CustomizedModel } from './CustomizedModel.js'
 // Random prefix to avoid collisions with other packs that add no-op placed features
 const FeatureCollisionPrefix = 468794
 
-const PackTypes = ['dimension', 'dimension_type', 'worldgen/noise_settings', 'worldgen/noise', 'worldgen/structure_set', 'worldgen/placed_feature', 'worldgen/configured_feature', 'worldgen/configured_carver'] as const
+const PackTypes = ['dimension', 'dimension_type', 'worldgen/noise_settings', 'worldgen/noise', 'worldgen/density_function', 'worldgen/structure_set', 'worldgen/placed_feature', 'worldgen/configured_feature', 'worldgen/configured_carver'] as const
 export type CustomizedPackType = typeof PackTypes[number]
 
 export type CustomizedPack = Record<CustomizedPackType, Map<string, any>>
@@ -68,18 +69,20 @@ function generateNoiseSettings(ctx: Context) {
 	if (isUnchanged(ctx, 'minHeight', 'maxHeight', 'seaLevel', 'oceans', 'caves', 'noiseCaves')) return
 	const defaultFluid = formatIdentifier(ctx.model.oceans)
 	const vanilla = ctx.vanilla['worldgen/noise_settings'].get('overworld')
-	const finalDensity = deepClone(vanilla.noise_router.final_density)
+	let finalDensity = vanilla.noise_router.final_density
 	if (!ctx.model.caves || !ctx.model.noiseCaves) {
-		finalDensity.argument2 = 1
-		finalDensity.argument1.argument.argument2.argument.argument.argument2.argument2.argument2.argument2.argument2.argument2 = 'minecraft:overworld/sloped_cheese'
+		if (typeof finalDensity === 'string') { // separate density function since 26.3
+			finalDensity = ctx.vanilla['worldgen/density_function'].get(finalDensity.replace(/^minecraft:/, ''))
+		}
+		finalDensity = removeNoiseCaves(finalDensity)
 	}
+	const fluidProperties = ctx.blockStates.get(defaultFluid.replace(/^minecraft:/, ''))?.[1]
 	ctx.out['worldgen/noise_settings'].set('overworld', {
 		...vanilla,
 		sea_level: ctx.model.seaLevel,
-		default_fluid: {
-			Name: defaultFluid,
-			Properties: ctx.blockStates.get(defaultFluid.replace(/^minecraft:/, ''))?.[1],
-		},
+		default_fluid: checkVersion(ctx.version, '26.3')
+			? { id: defaultFluid, properties: fluidProperties }
+			: { Name: defaultFluid, Properties: fluidProperties },
 		noise: {
 			...vanilla.noise,
 			min_y: ctx.model.minHeight,
@@ -90,6 +93,15 @@ function generateNoiseSettings(ctx: Context) {
 			final_density: finalDensity,
 		},
 	})
+}
+
+function removeNoiseCaves(density: any): any {
+	if (density === 'minecraft:overworld/caves/noodle') return 1
+	if (typeof density !== 'object' || density === null) return density
+	if (Array.isArray(density)) return density.map(removeNoiseCaves)
+	// The outermost range choice is what switches from sloped_cheese to the caves
+	if (density.type === 'minecraft:range_choice') return density.input
+	return Object.fromEntries(Object.entries(density).map(([k, v]) => [k, removeNoiseCaves(v)]))
 }
 
 function generateCarvers(ctx: Context) {
