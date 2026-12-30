@@ -189,7 +189,7 @@ export class SpyglassService {
 
 	private parse(doc: TextDocument, context: core.ProjectData): core.FileNode<core.AstNode> {
 		const ctx = core.ParserContext.create(context, { doc })
-		const parser = ctx.meta.getParserForLanguageId(ctx.doc.languageId)
+		const parser = ctx.meta.getLanguageOptions(ctx.doc.languageId)?.parser
 		if (!parser) {
 			return {
 				type: 'file',
