@@ -243,4 +243,5 @@ export const VanillaColors: Record<string, Color> = {
 	'minecraft:pale_garden': hexToRgb('#7b8078'),
 	'minecraft:sulfur_caves': hexToRgb('#bdb275'),
 	'minecraft:dappled_forest': hexToRgb('#bf632d'),
+	'minecraft:ice_caves': hexToRgb('#008cff'),
 }
