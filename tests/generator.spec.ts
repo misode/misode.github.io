@@ -181,6 +181,36 @@ test.describe('Editing', () => {
 		await expect(page.locator('.error')).toHaveCount(0)
 	})
 
+	test('keeps boolean flags when editing an inline predicate', async ({ page }) => {
+		await openGenerator(page, '/predicate/')
+		const source = page.locator('.popup-source textarea.source')
+		const inline = page.locator('.source-controls .btn', { hasText: 'Inline' })
+		const predicate = {
+			condition: 'minecraft:entity_properties',
+			entity: 'this',
+			predicate: { flags: { is_on_ground: true, is_on_fire: false } },
+		}
+		await source.fill(JSON.stringify(predicate))
+		await source.blur()
+		await expect(source).toHaveValue(/"is_on_ground": true/)
+
+		await inline.click()
+		await expect(source).toHaveValue(/is_on_ground:true/)
+		await expect(source).toHaveValue(/is_on_fire:false/)
+
+		await source.fill('{condition:"minecraft:entity_properties",entity:"this",predicate:{flags:{is_on_ground:false,is_on_fire:true},distance:{absolute:{min:0b,max:1b}}}}')
+		await source.blur()
+		await expect(source).toHaveValue(/max:1}/)
+		await inline.click()
+		await expectSourceJson(page, {
+			...predicate,
+			predicate: {
+				flags: { is_on_ground: false, is_on_fire: true },
+				distance: { absolute: { min: 0, max: 1 } },
+			},
+		})
+	})
+
 	test('reformats the source when pasting the same content again', async ({ page }) => {
 		await openGenerator(page)
 		const source = page.locator('.popup-source textarea.source')
