@@ -1,13 +1,27 @@
-import { NbtTag } from 'deepslate'
+import { NbtByte, NbtTag } from 'deepslate'
 import yaml from 'js-yaml'
 import { Store } from '../Store.js'
-import { jsonToNbt, message, safeJsonParse } from '../Utils.js'
+import { jsonToSnbt, message, safeJsonParse } from '../Utils.js'
 
 const INDENTS: Record<string, number | string | undefined> = {
 	'2_spaces': 2,
 	'4_spaces': 4,
 	tabs: '\t',
 	minified: undefined,
+}
+
+function snbtToJson(tag: NbtTag): unknown {
+	// Deepslate shares these instances for true and false but creates new tags for 1b and 0b.
+	if (tag === NbtByte.ONE || tag === NbtByte.ZERO) {
+		return tag === NbtByte.ONE
+	}
+	if (tag.isCompound()) {
+		return tag.map((key, value) => [key, snbtToJson(value)])
+	}
+	if (tag.isList()) {
+		return tag.map(snbtToJson)
+	}
+	return tag.toSimplifiedJson()
 }
 
 const FORMATS: Record<string, {
@@ -27,9 +41,9 @@ const FORMATS: Record<string, {
 		},
 	},
 	snbt: {
-		parse: (s) => JSON.stringify(NbtTag.fromString(s).toSimplifiedJson(), null, 2),
+		parse: (s) => JSON.stringify(snbtToJson(NbtTag.fromString(s)), null, 2),
 		stringify: (s, i) => {
-			const tag = jsonToNbt(safeJsonParse(s) ?? {})
+			const tag = jsonToSnbt(safeJsonParse(s) ?? {})
 			if (i === undefined) {
 				return tag.toString()
 			}

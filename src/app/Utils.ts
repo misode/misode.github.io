@@ -517,7 +517,21 @@ export function genPath(gen: ConfigGenerator, version: VersionId) {
 	return path
 }
 
+class SnbtBoolean extends NbtByte {
+	override toString() {
+		return String(this.getAsNumber() !== 0)
+	}
+}
+
 export function jsonToNbt(value: unknown): NbtTag {
+	return convertJsonToNbt(value, NbtByte)
+}
+
+export function jsonToSnbt(value: unknown): NbtTag {
+	return convertJsonToNbt(value, SnbtBoolean)
+}
+
+function convertJsonToNbt(value: unknown, BooleanTag: typeof NbtByte): NbtTag {
 	if (typeof value === 'string') {
 		return new NbtString(value)
 	}
@@ -525,15 +539,15 @@ export function jsonToNbt(value: unknown): NbtTag {
 		return Number.isInteger(value) ? new NbtInt(value) : new NbtDouble(value)
 	}
 	if (typeof value === 'boolean') {
-		return new NbtByte(value)
+		return new BooleanTag(value)
 	}
 	if (Array.isArray(value)) {
-		return new NbtList(value.map(jsonToNbt))
+		return new NbtList(value.map(v => convertJsonToNbt(v, BooleanTag)))
 	}
 	if (typeof value === 'object' && value !== null) {
 		return new NbtCompound(
 			new Map(Object.entries(value ?? {})
-				.map(([k, v]) => [k, jsonToNbt(v)]))
+				.map(([k, v]) => [k, convertJsonToNbt(v, BooleanTag)]))
 		)
 	}
 	return new NbtByte(0)
