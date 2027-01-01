@@ -23,7 +23,7 @@ import { Btn } from '../Btn.jsx'
 import { ItemDisplay } from '../ItemDisplay.jsx'
 import { ItemDisplay1204 } from '../ItemDisplay1204.jsx'
 import { Octicon } from '../Octicon.jsx'
-import { formatIdentifier, getCategory, getChange, getDefault, getItemType, isDefaultCollapsedType, isFixedList, isInlineTuple, isListOrArray, isNumericType, isSelectRegistry, quickEqualTypes, simplifyType } from './McdocHelpers.js'
+import { formatIdentifier, getCategory, getChange, getColorKind, getDefault, getItemType, isDefaultCollapsedType, isFixedList, isInlineTuple, isListOrArray, isNumericType, isSelectRegistry, quickEqualTypes, simplifyType } from './McdocHelpers.js'
 
 export interface McdocContext extends core.CheckerContext {
 	makeEdit: MakeEdit
@@ -197,8 +197,7 @@ function StringHead({ type, optional, excludeStrings, node, ctx }: Props<StringT
 
 	const gen = idRegistry ? config.generators.find(gen => gen.id === idRegistry) : undefined
 
-	const color = type.attributes?.find(a => a.name === 'color')?.value
-	const colorKind = color?.kind === 'literal' && color.value.kind === 'string' ? color.value.value : undefined
+	const colorKind = getColorKind(type)
 
 	const onRandomColor = useCallback(() => {
 		const color = generateColor()
@@ -287,8 +286,7 @@ function EnumHead({ type, optional, excludeStrings, node, ctx }: Props<EnumType>
 		})
 	}, [enumKind, value, ctx])
 
-	const color = type.attributes?.find(a => a.name === 'color')?.value
-	const colorKind = color?.kind === 'literal' && color.value.kind === 'string' ? color.value.value : undefined
+	const colorKind = getColorKind(type)
 	const nodeColor = node?.color ? (Array.isArray(node.color) ? node.color : node.color.value ) : undefined
 	const inputColor = nodeColor ? core.ColorPresentation.fromColorFormat(ColorFormat.HexRGB, nodeColor, core.Range.create(0)).text : undefined
 
@@ -345,16 +343,13 @@ function NumericHead({ type, node, ctx }: Props<NumericType | LongType>) {
 		onChangeValue(value ?? '')
 	}, [value, onChangeValue])
 
-	const color = type.attributes?.find(a => a.name === 'color')?.value
-	const colorKind = color?.kind === 'literal' && color.value.kind === 'string' ? color.value.value : undefined
+	const colorKind = getColorKind(type)
+	const hasAlpha = colorKind === 'composite_argb'
+	const alpha = nodeValue === undefined ? 255 : nodeValue >>> 24
 
-	const onChangeColor = useCallback((value: string) => {
-		onChangeValue(parseInt(value.slice(1), 16).toString())
-	}, [onChangeValue])
-
-	const onRandomColor = useCallback(() => {
-		onChangeValue(generateColor().toString())
-	}, [onChangeValue])
+	const onChangeColor = (rgb: number, newAlpha = alpha) => {
+		onChangeValue(hasAlpha ? (newAlpha << 24) | (rgb & 0xFFFFFF) : rgb)
+	}
 
 	const random = type.attributes?.find(a => a.name === 'random')
 
@@ -365,8 +360,9 @@ function NumericHead({ type, node, ctx }: Props<NumericType | LongType>) {
 	return <>
 		<input class="short-input" type="number" value={value} onInput={(e) => setValue((e.target as HTMLInputElement).value)} onBlur={onCommitValue} onSubmit={onCommitValue} onKeyDown={(e) => {if (e.key === 'Enter') onCommitValue()}} />
 		{colorKind && <>
-			<input class="short-input" type="color" value={intToHexRgb(nodeValue)} onChange={(e) => onChangeColor((e.target as HTMLInputElement).value)} />
-			<button class="tooltipped tip-se" aria-label={locale('generate_new_color')} onClick={onRandomColor}>{Octicon.sync}</button>
+			<input class="short-input" type="color" value={intToHexRgb(nodeValue)} onChange={(e) => onChangeColor(parseInt(e.currentTarget.value.slice(1), 16))} />
+			{hasAlpha && <input class="color-alpha" type="range" min="0" max="255" value={alpha} aria-label={locale('alpha')} title={`${locale('alpha')} ${alpha}`} onChange={(e) => onChangeColor(nodeValue ?? 0, e.currentTarget.valueAsNumber)} />}
+			<button class="tooltipped tip-se" aria-label={locale('generate_new_color')} onClick={() => onChangeColor(generateColor())}>{Octicon.sync}</button>
 		</>}
 		{random && <>
 			<button class="tooltipped tip-se" aria-label={locale('generate_new_seed')} onClick={onRandom}>{Octicon.sync}</button>

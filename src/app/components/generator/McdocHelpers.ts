@@ -49,6 +49,11 @@ export interface SimplifyNodeContext {
 	node?: JsonNode
 }
 
+export function getColorKind(type: McdocType) {
+	const color = type.attributes?.find(a => a.name === 'color')?.value
+	return color?.kind === 'literal' && color.value.kind === 'string' ? color.value.value : undefined
+}
+
 export function getDefault(type: SimplifiedMcdocType, range: core.Range, ctx: core.CheckerContext, simplifyContext: SimplifyNodeContext = {}): JsonNode {
 	const suggestValue = type.attributes?.find(a => a.name === 'suggest')?.value
 	if (suggestValue && suggestValue.kind != 'tree') {
@@ -77,7 +82,7 @@ export function getDefault(type: SimplifiedMcdocType, range: core.Range, ctx: co
 				}
 			}
 		} else {
-			num = 0
+			num = getColorKind(type) === 'composite_argb' ? 0xFF << 24 : 0
 			if (type.valueRange) {
 				// Best effort. First try 0 or 1, else set to the lowest bound
 				if (NumericRange.isInRange(type.valueRange, 0)) {

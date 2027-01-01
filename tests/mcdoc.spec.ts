@@ -48,6 +48,30 @@ test.beforeEach(async ({ page }) => {
 })
 
 test.describe('Mcdoc editing', () => {
+	test('edits packed shadow colors without losing alpha', async ({ page }) => {
+		await openGenerator(page, '/text-component/')
+		const shadow = rootNode(page, 'Shadow color')
+		await selectType(shadow, '0')
+		const color = shadow.locator('input[type=color]')
+		await color.fill('#ff0000')
+		await expectSourceJson(page, { shadow_color: -65536 })
+
+		const alpha = shadow.getByRole('slider', { name: 'Alpha' })
+		await alpha.fill('128')
+		await expectSourceJson(page, { shadow_color: -2130771968 })
+		await color.fill('#0000ff')
+		await expectSourceJson(page, { shadow_color: -2147483393 })
+
+		await setSourceJson(page, { shadow_color: -2130771968 })
+		await expect(alpha).toHaveValue('128')
+		await expect(color).toHaveValue('#ff0000')
+
+		await setSourceJson(page, { shadow_color: 0 })
+		await expect(alpha).toHaveValue('0')
+		await color.fill('#ff0000')
+		await expectSourceJson(page, { shadow_color: 16711680 })
+	})
+
 	test('reconciles fields when a dispatcher value changes', async ({ page }) => {
 		await openGenerator(page)
 		await setSourceJson(page, { type: 'all_of', terms: [] })
