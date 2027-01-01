@@ -1,6 +1,36 @@
 {
 	"ref": "test-fixture",
 	"mcdoc": {
+		"::java::util::text::Text": {
+			"kind": "struct",
+			"fields": [
+				{
+					"kind": "pair",
+					"key": "shadow_color",
+					"optional": true,
+					"type": {
+						"kind": "union",
+						"members": [
+							{
+								"kind": "int",
+								"attributes": [
+									{ "name": "canonical" },
+									{
+										"name": "color",
+										"value": { "kind": "literal", "value": { "kind": "string", "value": "composite_argb" } }
+									}
+								]
+							},
+							{
+								"kind": "list",
+								"item": { "kind": "float" },
+								"lengthRange": { "kind": 0, "min": 4, "max": 4 }
+							}
+						]
+					}
+				}
+			]
+		},
 		"::java::data::loot::LootTable": {
 			"kind": "struct",
 			"fields": [

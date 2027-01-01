@@ -129,6 +129,25 @@
   padding: 0 2px;
 }
 
+.node-header:has(> .color-alpha) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.node-header:has(> .color-alpha) > input[type="number"] {
+  width: 140px;
+}
+
+.node-header:has(> .color-alpha) > input[type="color"] {
+  width: 48px;
+}
+
+.node-header > input.color-alpha {
+  width: 96px;
+  padding: 0 6px;
+  accent-color: var(--node-add);
+}
+
 .node-header > textarea {
   min-width: 236.33px;
   min-height: 34px;
